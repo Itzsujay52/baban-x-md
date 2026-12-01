@@ -1,0 +1,13 @@
+
+{
+  "name": "baban-x-md",
+  "version": "1.0.0",
+  "description": "BABAN X MD WhatsApp Bot",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
