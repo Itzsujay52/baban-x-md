@@ -6,30 +6,39 @@ const {
   DisconnectReason
 } = require("@whiskeysockets/baileys");
 const QRCode = require("qrcode");
+const fs = require("fs");
 
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 const PORT = process.env.PORT || 3000;
+const SESSION_DIR = "/app/session";
 
 let sock;
 let qrCode = "";
 let connected = false;
 let starting = false;
 let pairingInProgress = false;
+let socketReady = false;
 
 async function startWhatsApp() {
   if (starting) return;
   starting = true;
+  socketReady = false;
 
   try {
     const { state, saveCreds } =
-      await useMultiFileAuthState("/app/session");
+      await useMultiFileAuthState(SESSION_DIR);
 
     sock = makeWASocket({
       auth: state,
-      printQRInTerminal: false
+      printQRInTerminal: false,
+      browser: ["BABAN X MD", "Chrome", "1.0.0"],
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000,
+      keepAliveIntervalMs: 15000,
+      markOnlineOnConnect: false
     });
 
     sock.ev.on("creds.update", saveCreds);
@@ -42,21 +51,32 @@ async function startWhatsApp() {
         console.log("New QR generated");
       }
 
+      if (connection === "connecting") {
+        console.log("Connecting to WhatsApp...");
+      }
+
       if (connection === "open") {
         connected = true;
+        socketReady = true;
+        starting = false;
         qrCode = "";
-        console.log("WhatsApp connected");
+        console.log("WhatsApp connected successfully");
       }
 
       if (connection === "close") {
         connected = false;
+        socketReady = false;
         starting = false;
 
         const code =
           lastDisconnect?.error?.output?.statusCode;
 
+        console.log("WhatsApp disconnected. Code:", code);
+
         if (code !== DisconnectReason.loggedOut) {
           setTimeout(startWhatsApp, 5000);
+        } else {
+          console.log("Logged out. Please pair again.");
         }
       }
     });
@@ -94,6 +114,8 @@ async function startWhatsApp() {
   } catch (error) {
     console.error("WhatsApp error:", error);
     starting = false;
+    socketReady = false;
+    setTimeout(startWhatsApp, 10000);
   }
 }
 
@@ -111,7 +133,9 @@ app.get("/health", (req, res) => {
 app.get("/status", (req, res) => {
   res.json({
     connected,
-    qrAvailable: !!qrCode
+    socketReady,
+    qrAvailable: !!qrCode,
+    pairingInProgress
   });
 });
 
@@ -121,7 +145,7 @@ app.get("/qr", (req, res) => {
   }
 
   if (!qrCode) {
-    return res.send("QR not ready. Please open /pair");
+    return res.send("QR not ready. Please wait and refresh.");
   }
 
   res.send(`
@@ -146,7 +170,7 @@ app.get("/pair", (req, res) => {
         <input
           id="number"
           type="tel"
-          placeholder="Example: 91XXXXXXXXXX"
+          placeholder="Country code + number"
           required
           style="padding:12px;width:90%;max-width:300px"
         />
@@ -182,14 +206,9 @@ app.get("/pair", (req, res) => {
 
               const data = await response.json();
 
-              if (!response.ok) {
-                result.textContent =
-                  data.error || "Could not generate code";
-                return;
-              }
-
-              result.textContent =
-                "Your pairing code: " + data.pairingCode;
+              result.textContent = response.ok
+                ? "Your pairing code: " + data.pairingCode
+                : data.error || "Could not generate code";
 
             } catch (error) {
               result.textContent = "Connection error";
@@ -211,9 +230,9 @@ app.post("/pair", async (req, res) => {
     });
   }
 
-  if (!sock || connected || pairingInProgress) {
-    return res.status(400).json({
-      error: "WhatsApp is not ready. Try again shortly."
+  if (!sock || connected || !socketReady || pairingInProgress) {
+    return res.status(503).json({
+      error: "WhatsApp connection is not ready. Wait and try again."
     });
   }
 
@@ -229,7 +248,7 @@ app.post("/pair", async (req, res) => {
     console.error("Pairing error:", error);
 
     res.status(500).json({
-      error: "Could not generate pairing code. Check Railway logs."
+      error: "Pairing failed. Please check Railway logs."
     });
 
   } finally {
