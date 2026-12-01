@@ -25,7 +25,7 @@ async function startWhatsApp() {
 
   try {
     const { state, saveCreds } =
-      await useMultiFileAuthState("./session");
+      await useMultiFileAuthState("/app/session");
 
     sock = makeWASocket({
       auth: state,
@@ -67,6 +67,7 @@ async function startWhatsApp() {
         if (!msg.message || msg.key.fromMe) continue;
 
         const jid = msg.key.remoteJid;
+
         if (!jid || jid === "status@broadcast") continue;
 
         const text =
