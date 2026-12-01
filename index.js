@@ -3,10 +3,11 @@ const express = require("express");
 const {
   default: makeWASocket,
   useMultiFileAuthState,
-  DisconnectReason
+  DisconnectReason,
+  fetchLatestBaileysVersion
 } = require("@whiskeysockets/baileys");
+
 const QRCode = require("qrcode");
-const fs = require("fs");
 
 const app = express();
 app.use(express.json());
@@ -15,15 +16,20 @@ app.use(express.urlencoded({ extended: true }));
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
 
-let sock;
+let sock = null;
 let qrCode = "";
 let connected = false;
 let starting = false;
-let pairingInProgress = false;
 let socketReady = false;
+let pairingInProgress = false;
+let retryTimer = null;
+
+const sleep = (ms) =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
 async function startWhatsApp() {
   if (starting) return;
+
   starting = true;
   socketReady = false;
 
@@ -31,7 +37,17 @@ async function startWhatsApp() {
     const { state, saveCreds } =
       await useMultiFileAuthState(SESSION_DIR);
 
-    sock = makeWASocket({
+    let version;
+
+    try {
+      const result = await fetchLatestBaileysVersion();
+      version = result.version;
+      console.log("WhatsApp Web version:", version);
+    } catch (error) {
+      console.log("Could not fetch latest version. Using default.");
+    }
+
+    const options = {
       auth: state,
       printQRInTerminal: false,
       browser: ["BABAN X MD", "Chrome", "1.0.0"],
@@ -39,20 +55,31 @@ async function startWhatsApp() {
       defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 15000,
       markOnlineOnConnect: false
-    });
+    };
+
+    if (version) {
+      options.version = version;
+    }
+
+    sock = makeWASocket(options);
 
     sock.ev.on("creds.update", saveCreds);
 
     sock.ev.on("connection.update", async (update) => {
       const { connection, qr, lastDisconnect } = update;
 
-      if (qr) {
-        qrCode = await QRCode.toDataURL(qr);
-        console.log("New QR generated");
+      if (connection === "connecting") {
+        socketReady = true;
+        console.log("Connecting to WhatsApp...");
       }
 
-      if (connection === "connecting") {
-        console.log("Connecting to WhatsApp...");
+      if (qr) {
+        try {
+          qrCode = await QRCode.toDataURL(qr);
+          console.log("New QR generated");
+        } catch (error) {
+          console.log("QR generation failed:", error.message);
+        }
       }
 
       if (connection === "open") {
@@ -60,6 +87,7 @@ async function startWhatsApp() {
         socketReady = true;
         starting = false;
         qrCode = "";
+
         console.log("WhatsApp connected successfully");
       }
 
@@ -67,17 +95,23 @@ async function startWhatsApp() {
         connected = false;
         socketReady = false;
         starting = false;
+        sock = null;
 
         const code =
           lastDisconnect?.error?.output?.statusCode;
 
         console.log("WhatsApp disconnected. Code:", code);
 
-        if (code !== DisconnectReason.loggedOut) {
-          setTimeout(startWhatsApp, 5000);
-        } else {
-          console.log("Logged out. Please pair again.");
+        if (code === DisconnectReason.loggedOut) {
+          console.log("Logged out. Pair again.");
+          return;
         }
+
+        if (retryTimer) clearTimeout(retryTimer);
+
+        retryTimer = setTimeout(() => {
+          startWhatsApp();
+        }, 15000);
       }
     });
 
@@ -86,36 +120,47 @@ async function startWhatsApp() {
         if (!msg.message || msg.key.fromMe) continue;
 
         const jid = msg.key.remoteJid;
+
         if (!jid || jid === "status@broadcast") continue;
 
-        const text =
+        const messageText =
           msg.message.conversation ||
           msg.message.extendedTextMessage?.text ||
           "";
 
-        const command = text.trim().toLowerCase();
+        const command = messageText.trim().toLowerCase();
 
-        if (command === "hello" || command === "hi") {
-          await sock.sendMessage(jid, {
-            text: "Hello! BABAN X MD is online."
-          });
-        }
+        try {
+          if (command === "hello" || command === "hi") {
+            await sock.sendMessage(jid, {
+              text: "Hello! BABAN X MD is online."
+            });
+          }
 
-        if (command === "/status") {
-          await sock.sendMessage(jid, {
-            text: connected
-              ? "BABAN X MD is connected."
-              : "BABAN X MD is disconnected."
-          });
+          if (command === "/status") {
+            await sock.sendMessage(jid, {
+              text: connected
+                ? "BABAN X MD is connected."
+                : "BABAN X MD is disconnected."
+            });
+          }
+        } catch (error) {
+          console.log("Message error:", error.message);
         }
       }
     });
 
   } catch (error) {
-    console.error("WhatsApp error:", error);
+    console.error("WhatsApp startup error:", error);
+
     starting = false;
     socketReady = false;
-    setTimeout(startWhatsApp, 10000);
+
+    if (retryTimer) clearTimeout(retryTimer);
+
+    retryTimer = setTimeout(() => {
+      startWhatsApp();
+    }, 15000);
   }
 }
 
@@ -145,7 +190,7 @@ app.get("/qr", (req, res) => {
   }
 
   if (!qrCode) {
-    return res.send("QR not ready. Please wait and refresh.");
+    return res.send("QR not ready. Please refresh later.");
   }
 
   res.send(`
@@ -226,18 +271,32 @@ app.post("/pair", async (req, res) => {
 
   if (!number) {
     return res.status(400).json({
-      error: "Phone number required with country code"
+      error: "Phone number required with country code."
     });
   }
 
-  if (!sock || connected || !socketReady || pairingInProgress) {
+  if (connected) {
+    return res.status(400).json({
+      error: "WhatsApp is already connected."
+    });
+  }
+
+  if (pairingInProgress) {
+    return res.status(409).json({
+      error: "Pairing is already in progress."
+    });
+  }
+
+  if (!sock || !socketReady) {
     return res.status(503).json({
-      error: "WhatsApp connection is not ready. Wait and try again."
+      error: "WhatsApp is starting. Please wait and try again."
     });
   }
 
   try {
     pairingInProgress = true;
+
+    await sleep(1000);
 
     const pairingCode =
       await sock.requestPairingCode(number);
