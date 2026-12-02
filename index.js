@@ -2,7 +2,6 @@
 const express = require("express");
 const pino = require("pino");
 const fs = require("fs");
-const path = require("path");
 
 const {
   default: makeWASocket,
@@ -16,12 +15,26 @@ app.use(express.urlencoded({ extended: true }));
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
+const OWNER_NUMBER = String(process.env.OWNER_NUMBER || "").replace(/\D/g, "");
 
 let sock = null;
 let authState = null;
 let connectionState = "starting";
 let starting = false;
 let pairingInProgress = false;
+let botMode = "public";
+
+const startedAt = Date.now();
+
+function getRuntime() {
+  const seconds = Math.floor((Date.now() - startedAt) / 1000);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+
+  return `${days}d ${hours}h ${minutes}m ${secs}s`;
+}
 
 app.get("/", (req, res) => {
   res.send(`
@@ -36,7 +49,7 @@ app.get("/health", (req, res) => {
 });
 
 app.get("/status", (req, res) => {
-  res.json({ status: connectionState });
+  res.json({ status: connectionState, mode: botMode });
 });
 
 app.get("/pair", (req, res) => {
@@ -115,9 +128,7 @@ app.post("/pair", async (req, res) => {
 
   try {
     const currentSocket = sock;
-
     await waitForConnection(currentSocket);
-
     await new Promise(resolve => setTimeout(resolve, 3000));
 
     if (currentSocket !== sock) {
@@ -138,6 +149,30 @@ app.post("/pair", async (req, res) => {
     pairingInProgress = false;
   }
 });
+
+function getMenu() {
+  return `
+╭───〔 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃 〕───
+│ 𝐎𝐰𝐧𝐞𝐫 : ${OWNER_NUMBER ? "Configured" : "Not set"}
+│ 𝐏𝐫𝐞𝐟𝐢𝐱 : .
+│ 𝐌𝐨𝐝𝐞 : ${botMode.toUpperCase()}
+╰────────────────────
+
+╭──〔 𝐁𝐎𝐓 & 𝐒𝐘𝐒𝐓𝐄𝐌 〕
+│ .alive
+│ .menu
+│ .help
+│ .ping
+│ .runtime
+│ .owner
+│ .jid
+│ .mode public
+│ .mode private
+╰────────────────────
+
+BABAN X MD is running!
+`;
+}
 
 async function startWhatsApp() {
   if (starting) return;
@@ -199,42 +234,114 @@ async function startWhatsApp() {
 
     newSocket.ev.on("messages.upsert", async ({ messages }) => {
       for (const message of messages) {
-        if (!message.message || message.key.fromMe) continue;
+        try {
+          if (!message.message || message.key.fromMe) continue;
 
-        const jid = message.key.remoteJid;
-        if (!jid || jid.endsWith("@g.us")) continue;
+          const jid = message.key.remoteJid;
+          if (!jid || jid.endsWith("@g.us")) continue;
 
-        const messageText =
-          message.message.conversation ||
-          message.message.extendedTextMessage?.text ||
-          "";
+          const messageText =
+            message.message.conversation ||
+            message.message.extendedTextMessage?.text ||
+            message.message.imageMessage?.caption ||
+            message.message.videoMessage?.caption ||
+            "";
 
-        const text = messageText.trim().toLowerCase();
+          const rawText = messageText.trim();
+          const text = rawText.toLowerCase();
+          const senderNumber = jid.split("@")[0];
+          const isOwner =
+            OWNER_NUMBER && senderNumber === OWNER_NUMBER;
 
-        if (["hi", "hello"].includes(text)) {
-          await newSocket.sendMessage(jid, {
-            text: "Hello! BABAN X MD is online."
-          });
-        }
+          if (botMode === "private" && !isOwner) continue;
 
-        if (["menu", ".menu", "!menu"].includes(text)) {
-          await newSocket.sendMessage(jid, {
-            text:
-              "╭━━━〔 BABAN X MD 〕━━━╮\n" +
-              "┃\n" +
-              "┃ 1. .menu\n" +
-              "┃ 2. .help\n" +
-              "┃ 3. .owner\n" +
-              "┃\n" +
-              "╰━━━━━━━━━━━━━━━━╯\n" +
-              "Bot is online!"
-          });
-        }
+          if (["hi", "hello"].includes(text)) {
+            await newSocket.sendMessage(jid, {
+              text: "Hello! BABAN X MD is online. Type .menu"
+            });
+            continue;
+          }
 
-        if (text === ".help") {
-          await newSocket.sendMessage(jid, {
-            text: "BABAN X MD is online. Type .menu to see commands."
-          });
+          if (["menu", ".menu", "!menu"].includes(text)) {
+            await newSocket.sendMessage(jid, {
+              text: getMenu()
+            });
+            continue;
+          }
+
+          if (text === ".help") {
+            await newSocket.sendMessage(jid, {
+              text: "Type .menu to see the available BABAN X MD commands."
+            });
+            continue;
+          }
+
+          if (text === ".alive") {
+            await newSocket.sendMessage(jid, {
+              text: "╭━━〔 BABAN X MD 〕━━╮\n┃ Status: ONLINE\n┃ Mode: " +
+                botMode.toUpperCase() +
+                "\n╰━━━━━━━━━━━━━━━━╯"
+            });
+            continue;
+          }
+
+          if (text === ".ping") {
+            await newSocket.sendMessage(jid, {
+              text: "Pong! 🏓\nBABAN X MD is active."
+            });
+            continue;
+          }
+
+          if (text === ".runtime") {
+            await newSocket.sendMessage(jid, {
+              text: "⏱️ Bot Runtime: " + getRuntime()
+            });
+            continue;
+          }
+
+          if (text === ".owner") {
+            await newSocket.sendMessage(jid, {
+              text: OWNER_NUMBER
+                ? "Owner number is configured."
+                : "Owner number is not configured yet."
+            });
+            continue;
+          }
+
+          if (text === ".jid") {
+            await newSocket.sendMessage(jid, {
+              text: "Chat JID: " + jid
+            });
+            continue;
+          }
+
+          if (text.startsWith(".mode")) {
+            if (!isOwner) {
+              await newSocket.sendMessage(jid, {
+                text: "Only the bot owner can change the mode."
+              });
+              continue;
+            }
+
+            const requestedMode = text.split(/\s+/)[1];
+
+            if (!["public", "private"].includes(requestedMode)) {
+              await newSocket.sendMessage(jid, {
+                text: "Use .mode public or .mode private"
+              });
+              continue;
+            }
+
+            botMode = requestedMode;
+
+            await newSocket.sendMessage(jid, {
+              text: "Bot mode changed to " + botMode.toUpperCase()
+            });
+            continue;
+          }
+
+        } catch (error) {
+          console.error("Message handling error:", error.message);
         }
       }
     });
