@@ -17,27 +17,11 @@ app.use(express.urlencoded({ extended: true }));
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
 
-let sock;
-let authState;
+let sock = null;
+let authState = null;
 let connectionState = "starting";
 let starting = false;
 let pairingInProgress = false;
-let reconnectTimer;
-
-async function clearSessionFiles() {
-  await fs.promises.mkdir(SESSION_DIR, { recursive: true });
-
-  const files = await fs.promises.readdir(SESSION_DIR);
-
-  for (const file of files) {
-    await fs.promises.rm(
-      path.join(SESSION_DIR, file),
-      { recursive: true, force: true }
-    );
-  }
-
-  console.log("Old session files cleared.");
-}
 
 app.get("/", (req, res) => {
   res.send(`
@@ -67,11 +51,56 @@ app.get("/pair", (req, res) => {
   `);
 });
 
+function waitForConnection(socket, timeout = 30000) {
+  return new Promise((resolve, reject) => {
+    if (socket !== sock) {
+      return reject(new Error("Socket changed"));
+    }
+
+    if (connectionState === "connecting") {
+      return resolve();
+    }
+
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Connection timeout"));
+    }, timeout);
+
+    function cleanup() {
+      clearTimeout(timer);
+      socket.ev.off("connection.update", handler);
+    }
+
+    function handler(update) {
+      if (socket !== sock) {
+        cleanup();
+        return reject(new Error("Socket changed"));
+      }
+
+      if (update.connection === "connecting") {
+        cleanup();
+        resolve();
+      }
+
+      if (update.connection === "close") {
+        cleanup();
+        reject(new Error("WhatsApp disconnected"));
+      }
+    }
+
+    socket.ev.on("connection.update", handler);
+  });
+}
+
 app.post("/pair", async (req, res) => {
   const number = String(req.body.number || "").replace(/\D/g, "");
 
   if (!/^\d{8,15}$/.test(number)) {
-    return res.send("Enter a valid phone number with country code.");
+    return res.send("Enter a valid number with country code.");
+  }
+
+  if (pairingInProgress) {
+    return res.send("Pairing already in progress. Try later.");
   }
 
   if (!sock || !authState) {
@@ -79,15 +108,7 @@ app.post("/pair", async (req, res) => {
   }
 
   if (authState.state.creds.registered) {
-    return res.send("WhatsApp is already registered.");
-  }
-
-  if (connectionState !== "connecting") {
-    return res.send("WhatsApp connection is not ready. Try again shortly.");
-  }
-
-  if (pairingInProgress) {
-    return res.send("Pairing is already in progress. Wait a moment.");
+    return res.send("WhatsApp is already connected.");
   }
 
   pairingInProgress = true;
@@ -95,10 +116,12 @@ app.post("/pair", async (req, res) => {
   try {
     const currentSocket = sock;
 
+    await waitForConnection(currentSocket);
+
     await new Promise(resolve => setTimeout(resolve, 3000));
 
-    if (currentSocket !== sock || connectionState !== "connecting") {
-      return res.send("Connection closed. Please try again shortly.");
+    if (currentSocket !== sock) {
+      throw new Error("Socket changed");
     }
 
     const code = await currentSocket.requestPairingCode(number);
@@ -109,8 +132,8 @@ app.post("/pair", async (req, res) => {
       <p>Enter this code in WhatsApp Linked Devices.</p>
     `);
   } catch (error) {
-    console.error("Pairing error:", error);
-    res.send("Pairing failed. Check Railway Logs.");
+    console.error("Pairing error:", error.message);
+    res.send("Pairing failed. Please check Railway Logs and try again.");
   } finally {
     pairingInProgress = false;
   }
@@ -133,10 +156,12 @@ async function startWhatsApp() {
       auth: state.state,
       logger: pino({ level: "silent" }),
       printQRInTerminal: false,
-      browser: ["BABAN X MD", "Chrome", "1.0.0"]
+      connectTimeoutMs: 60000,
+      defaultQueryTimeoutMs: 60000
     });
 
     sock = newSocket;
+    connectionState = "starting";
 
     newSocket.ev.on("creds.update", state.saveCreds);
 
@@ -145,6 +170,7 @@ async function startWhatsApp() {
 
       if (connection) {
         connectionState = connection;
+        console.log("WhatsApp connection:", connection);
       }
 
       if (connection === "open") {
@@ -157,23 +183,17 @@ async function startWhatsApp() {
         console.log("WhatsApp disconnected:", code);
 
         connectionState = "disconnected";
-        pairingInProgress = false;
         sock = null;
+        pairingInProgress = false;
 
         if (code === DisconnectReason.loggedOut) {
-          console.log("Logged out. Clearing old session files.");
-
-          try {
-            await clearSessionFiles();
-            reconnectTimer = setTimeout(startWhatsApp, 2000);
-          } catch (error) {
-            console.error("Session reset error:", error);
-          }
-
+          console.log("WhatsApp logged out. Session needs fresh pairing.");
           return;
         }
 
-        reconnectTimer = setTimeout(startWhatsApp, 5000);
+        setTimeout(() => {
+          startWhatsApp();
+        }, 5000);
       }
     });
 
@@ -191,9 +211,29 @@ async function startWhatsApp() {
 
         const text = messageText.trim().toLowerCase();
 
-        if (text === "hi" || text === "hello") {
+        if (["hi", "hello"].includes(text)) {
           await newSocket.sendMessage(jid, {
             text: "Hello! BABAN X MD is online."
+          });
+        }
+
+        if (["menu", ".menu", "!menu"].includes(text)) {
+          await newSocket.sendMessage(jid, {
+            text:
+              "╭━━━〔 BABAN X MD 〕━━━╮\n" +
+              "┃\n" +
+              "┃ 1. .menu\n" +
+              "┃ 2. .help\n" +
+              "┃ 3. .owner\n" +
+              "┃\n" +
+              "╰━━━━━━━━━━━━━━━━╯\n" +
+              "Bot is online!"
+          });
+        }
+
+        if (text === ".help") {
+          await newSocket.sendMessage(jid, {
+            text: "BABAN X MD is online. Type .menu to see commands."
           });
         }
       }
@@ -201,7 +241,10 @@ async function startWhatsApp() {
 
   } catch (error) {
     console.error("WhatsApp startup error:", error);
-    reconnectTimer = setTimeout(startWhatsApp, 5000);
+
+    setTimeout(() => {
+      startWhatsApp();
+    }, 5000);
   } finally {
     starting = false;
   }
