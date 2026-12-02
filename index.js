@@ -12,9 +12,9 @@ const {
   DisconnectReason
 } = require("@whiskeysockets/baileys");
 
-// ===============================
+// =====================================
 // BABAN X MD - CONFIGURATION
-// ===============================
+// =====================================
 
 const app = express();
 app.use(express.urlencoded({ extended: true }));
@@ -23,10 +23,10 @@ const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
 const SETTINGS_FILE = path.join(SESSION_DIR, "baban-settings.json");
 
-let OWNER_NUMBER = "";
 const ENV_OWNER_NUMBER = String(process.env.OWNER_NUMBER || "")
   .replace(/\D/g, "");
 
+let OWNER_NUMBER = "";
 let sock = null;
 let connectionState = "starting";
 let starting = false;
@@ -40,9 +40,9 @@ const BOT_NAME = "BABAN X MD";
 const BOT_VERSION = "1.0.0";
 const CREATOR_NAME = "BABAN";
 
-// ===============================
+// =====================================
 // MENU CATEGORIES
-// ===============================
+// =====================================
 
 const menuSections = [
   {
@@ -150,9 +150,9 @@ const menuSections = [
   }
 ];
 
-// ===============================
+// =====================================
 // HELPER FUNCTIONS
-// ===============================
+// =====================================
 
 function getDigits(value) {
   return String(value || "")
@@ -174,9 +174,12 @@ function loadSettings() {
         settings.mode = "public";
       }
 
-      if (typeof settings.prefix !== "string" ||
-          !settings.prefix ||
-          settings.prefix.length > 3) {
+      if (
+        typeof settings.prefix !== "string" ||
+        !settings.prefix ||
+        settings.prefix.length > 3 ||
+        /\s/.test(settings.prefix)
+      ) {
         settings.prefix = ".";
       }
     }
@@ -186,10 +189,14 @@ function loadSettings() {
 }
 
 function saveSettings() {
-  fs.writeFileSync(
-    SETTINGS_FILE,
-    JSON.stringify(settings, null, 2)
-  );
+  try {
+    fs.writeFileSync(
+      SETTINGS_FILE,
+      JSON.stringify(settings, null, 2)
+    );
+  } catch (error) {
+    console.error("Settings save error:", error.message);
+  }
 }
 
 function getRuntime() {
@@ -206,57 +213,67 @@ function getSystemInfo() {
   const total = os.totalmem();
   const free = os.freemem();
   const used = total - free;
+  const cpus = os.cpus();
 
   return {
     ram: `${(used / 1024 / 1024 / 1024).toFixed(2)} GB / ${(total / 1024 / 1024 / 1024).toFixed(2)} GB`,
     platform: os.platform(),
     architecture: os.arch(),
-    cpu: os.cpus()[0]?.model || "Unknown",
-    cores: os.cpus().length
+    cpu: cpus[0]?.model || "Unknown",
+    cores: cpus.length
   };
 }
+
+// =====================================
+// PROFESSIONAL MENU
+// =====================================
 
 function getMenu() {
   const system = getSystemInfo();
 
   let menu = `
-          𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
-━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-╭━━〔 𝐁𝐎𝐓 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍 〕
+╭━━━〔 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃 〕━━━╮
 ┃
-┃ 𝐎𝐰𝐧𝐞𝐫    : ${CREATOR_NAME}
-┃ 𝐂𝐫𝐞𝐚𝐭𝐨𝐫  : ${CREATOR_NAME}
-┃ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧  : ${BOT_VERSION}
-┃ 𝐏𝐫𝐞𝐟𝐢𝐱   : ${settings.prefix}
-┃ 𝐌𝐨𝐝𝐞     : ${settings.mode.toUpperCase()}
-┃ 𝐒𝐭𝐚𝐭𝐮𝐬   : ${connectionState.toUpperCase()}
-┃ 𝐏𝐢𝐧𝐠     : Online
-┃ 𝐔𝐩𝐭𝐢𝐦𝐞   : ${getRuntime()}
-┃ 𝐑𝐀𝐌      : ${system.ram}
-┃ 𝐂𝐏𝐔      : ${system.cores} Cores
+┃  ✦ 𝐁𝐎𝐓 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍
 ┃
-╰━━━━━━━━━━━━━━━━━━━━━━━━━━
+┃  ◈ Owner    : ${CREATOR_NAME}
+┃  ◈ Creator  : ${CREATOR_NAME}
+┃  ◈ Version  : ${BOT_VERSION}
+┃  ◈ Prefix   : ${settings.prefix}
+┃  ◈ Mode     : ${settings.mode.toUpperCase()}
+┃  ◈ Status   : ${connectionState.toUpperCase()}
+┃  ◈ Ping     : Online
+┃  ◈ Uptime   : ${getRuntime()}
+┃  ◈ RAM      : ${system.ram}
+┃  ◈ CPU      : ${system.cores} Cores
+┃
+╰━━━━━━━━━━━━━━━━━━━━━━
 
 `;
 
   for (const section of menuSections) {
-    menu += `╭━━〔 ${section.title} 〕\n`;
+    menu += `╭───〔 ${section.title} 〕\n`;
 
     for (const command of section.commands) {
-      menu += `┃ ❍ ${command}\n`;
+      menu += `│  ❍ ${command}\n`;
     }
 
-    menu += "╰━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n";
+    menu += `╰━━━━━━━━━━━━━━━━━━━━━━\n\n`;
   }
 
   menu += `
-━━━━━━━━━━━━━━━━━━━━━━━━━━
-       𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐁𝐀𝐁𝐀𝐍
+╭━━━━━━━━━━━━━━━━━━━━━━
+┃  𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐁𝐀𝐁𝐀𝐍
+┃  𝐓𝐇𝐀𝐍𝐊𝐒 𝐅𝐎𝐑 𝐔𝐒𝐈𝐍𝐆
+╰━━━━━━━━━━━━━━━━━━━━━━
 `;
 
   return menu;
 }
+
+// =====================================
+// MESSAGE FUNCTIONS
+// =====================================
 
 async function sendLongMessage(jid, text) {
   const limit = 3000;
@@ -283,20 +300,21 @@ async function reply(jid, text) {
   await sock.sendMessage(jid, { text });
 }
 
-// ===============================
+// =====================================
 // MESSAGE HANDLER
-// ===============================
+// =====================================
 
 async function handleMessage(message) {
-  if (!message.message) return;
+  if (!message.message || !sock) return;
 
   const jid = message.key.remoteJid;
 
   if (!jid || jid === "status@broadcast") return;
 
-  const msg = message.message.ephemeralMessage?.message ||
-              message.message.viewOnceMessage?.message ||
-              message.message;
+  const msg =
+    message.message.ephemeralMessage?.message ||
+    message.message.viewOnceMessage?.message ||
+    message.message;
 
   const body =
     msg.conversation ||
@@ -306,31 +324,36 @@ async function handleMessage(message) {
     "";
 
   const raw = body.trim();
-  if (!raw) return;
 
-  const prefix = settings.prefix;
-  if (!raw.startsWith(prefix)) return;
+  if (!raw || !raw.startsWith(settings.prefix)) return;
 
-  const parts = raw.slice(prefix.length).trim().split(/\s+/);
+  const parts = raw.slice(settings.prefix.length)
+    .trim()
+    .split(/\s+/);
+
   const command = (parts.shift() || "").toLowerCase();
   const args = parts;
 
   if (!command) return;
 
-  // Group sender is participant, not group JID.
-  const senderJid = message.key.fromMe
-    ? ""
+  // Messages sent by the connected WhatsApp account
+  // are treated as owner commands.
+  const isFromMe = Boolean(message.key.fromMe);
+
+  const senderJid = isFromMe
+    ? (sock.user?.id || "")
     : (message.key.participant || jid);
 
-  const senderNumber = message.key.fromMe
+  const senderNumber = isFromMe
     ? OWNER_NUMBER
     : getDigits(senderJid);
 
   const isOwner = Boolean(
-    OWNER_NUMBER && senderNumber === OWNER_NUMBER
+    OWNER_NUMBER &&
+    senderNumber &&
+    senderNumber === OWNER_NUMBER
   );
 
-  // Private mode: only the paired owner can use commands.
   if (settings.mode === "private" && !isOwner) return;
 
   // MENU
@@ -356,7 +379,10 @@ async function handleMessage(message) {
 
   // OWNER / CREATOR
   if (command === "owner" || command === "creator") {
-    await reply(jid, `𝐎𝐰𝐧𝐞𝐫 : ${CREATOR_NAME}\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 : ${CREATOR_NAME}`);
+    await reply(
+      jid,
+      `𝐎𝐰𝐧𝐞𝐫 : ${CREATOR_NAME}\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 : ${CREATOR_NAME}`
+    );
     return;
   }
 
@@ -368,7 +394,10 @@ async function handleMessage(message) {
 
   // PREFIX VIEW
   if (command === "prefix") {
-    await reply(jid, `Current prefix: ${settings.prefix}\nChange it with: ${settings.prefix}setprefix !`);
+    await reply(
+      jid,
+      `Current prefix: ${settings.prefix}\nChange it with: ${settings.prefix}setprefix !`
+    );
     return;
   }
 
@@ -381,8 +410,15 @@ async function handleMessage(message) {
 
     const newPrefix = args[0];
 
-    if (!newPrefix || newPrefix.length > 3 || /\s/.test(newPrefix)) {
-      await reply(jid, `Use: ${prefix}setprefix !\nMaximum 3 characters.`);
+    if (
+      !newPrefix ||
+      newPrefix.length > 3 ||
+      /\s/.test(newPrefix)
+    ) {
+      await reply(
+        jid,
+        `Use: ${settings.prefix}setprefix !\nMaximum 3 characters.`
+      );
       return;
     }
 
@@ -403,7 +439,10 @@ async function handleMessage(message) {
     const mode = (args[0] || "").toLowerCase();
 
     if (!["public", "private"].includes(mode)) {
-      await reply(jid, `Use: ${prefix}mode public\nor\n${prefix}mode private`);
+      await reply(
+        jid,
+        `Use: ${settings.prefix}mode public\nor\n${settings.prefix}mode private`
+      );
       return;
     }
 
@@ -415,7 +454,11 @@ async function handleMessage(message) {
   }
 
   // STATUS / BOT INFO
-  if (command === "status" || command === "botinfo" || command === "info") {
+  if (
+    command === "status" ||
+    command === "botinfo" ||
+    command === "info"
+  ) {
     const system = getSystemInfo();
 
     await reply(
@@ -445,18 +488,34 @@ async function handleMessage(message) {
   // SPEED
   if (command === "speed") {
     const start = Date.now();
-    await reply(jid, `Response speed: ${Date.now() - start} ms`);
+
+    await reply(
+      jid,
+      `Response speed: ${Date.now() - start} ms`
+    );
     return;
   }
 
   // DATE / TIME
   if (command === "time") {
-    await reply(jid, "Current time: " + new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }));
+    await reply(
+      jid,
+      "Current time: " +
+      new Date().toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata"
+      })
+    );
     return;
   }
 
   if (command === "date") {
-    await reply(jid, "Current date: " + new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }));
+    await reply(
+      jid,
+      "Current date: " +
+      new Date().toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata"
+      })
+    );
     return;
   }
 
@@ -468,13 +527,16 @@ async function handleMessage(message) {
 
   // SUPPORT
   if (command === "support" || command === "contact") {
-    await reply(jid, "BABAN X MD Support\nSupport contact has not been configured yet.");
+    await reply(
+      jid,
+      "BABAN X MD Support\nSupport contact has not been configured yet."
+    );
     return;
   }
 
-  // COMMANDS NOT YET CONFIGURED
+  // UNCONFIGURED COMMANDS
   const listed = menuSections.some(section =>
-    section.commands.includes(prefix + command)
+    section.commands.includes(settings.prefix + command)
   );
 
   if (listed) {
@@ -485,23 +547,25 @@ async function handleMessage(message) {
   }
 }
 
-// ===============================
+// =====================================
 // WHATSAPP CONNECTION
-// ===============================
+// =====================================
 
 async function startWhatsApp() {
-  if (starting) return;
+  if (starting || sock) return;
 
   starting = true;
 
   try {
-    await fs.promises.mkdir(SESSION_DIR, { recursive: true });
+    await fs.promises.mkdir(SESSION_DIR, {
+      recursive: true
+    });
+
     loadSettings();
 
     const { state, saveCreds } =
       await useMultiFileAuthState(SESSION_DIR);
 
-    // Automatically identify the paired WhatsApp account.
     OWNER_NUMBER =
       getDigits(state.creds.me?.id) ||
       ENV_OWNER_NUMBER;
@@ -528,66 +592,99 @@ async function startWhatsApp() {
     sock = newSocket;
     connectionState = "connecting";
 
-    newSocket.ev.on("creds.update", saveCreds);
+    newSocket.ev.on("creds.update", async () => {
+      await saveCreds();
 
-    newSocket.ev.on("connection.update", ({ connection, lastDisconnect }) => {
-      if (newSocket !== sock) return;
-
-      if (connection) {
-        connectionState = connection;
-        console.log("WhatsApp connection:", connection);
-      }
-
-      if (connection === "open") {
-        // Refresh owner identity when credentials are updated.
-        OWNER_NUMBER =
-          getDigits(newSocket.user?.id) ||
-          OWNER_NUMBER ||
-          ENV_OWNER_NUMBER;
-
-        console.log("BABAN X MD connected successfully!");
-        console.log("Master Owner identity loaded:", Boolean(OWNER_NUMBER));
-      }
-
-      if (connection === "close") {
-        const code = lastDisconnect?.error?.output?.statusCode;
-
-        connectionState = "disconnected";
-        sock = null;
-
-        if (code === DisconnectReason.loggedOut) {
-          console.log("WhatsApp logged out. Pairing is required.");
-          return;
-        }
-
-        console.log("Reconnecting WhatsApp...");
-        setTimeout(startWhatsApp, 5000);
-      }
+      OWNER_NUMBER =
+        getDigits(newSocket.user?.id) ||
+        OWNER_NUMBER ||
+        ENV_OWNER_NUMBER;
     });
 
-    newSocket.ev.on("messages.upsert", async ({ messages, type }) => {
-      if (type !== "notify" && type !== "append") return;
+    newSocket.ev.on(
+      "connection.update",
+      ({ connection, lastDisconnect }) => {
+        if (newSocket !== sock) return;
 
-      for (const message of messages) {
-        try {
-          await handleMessage(message);
-        } catch (error) {
-          console.error("Message error:", error.message);
+        if (connection) {
+          connectionState = connection;
+          console.log("WhatsApp connection:", connection);
+        }
+
+        if (connection === "open") {
+          OWNER_NUMBER =
+            getDigits(newSocket.user?.id) ||
+            OWNER_NUMBER ||
+            ENV_OWNER_NUMBER;
+
+          console.log("BABAN X MD connected successfully!");
+          console.log(
+            "Master Owner identity loaded:",
+            Boolean(OWNER_NUMBER)
+          );
+        }
+
+        if (connection === "close") {
+          const code =
+            lastDisconnect?.error?.output?.statusCode;
+
+          connectionState = "disconnected";
+          sock = null;
+
+          if (code === DisconnectReason.loggedOut) {
+            console.log(
+              "WhatsApp logged out. Pairing is required."
+            );
+            return;
+          }
+
+          console.log("Reconnecting WhatsApp...");
+
+          setTimeout(() => {
+            startWhatsApp();
+          }, 5000);
         }
       }
-    });
+    );
+
+    newSocket.ev.on(
+      "messages.upsert",
+      async ({ messages, type }) => {
+        if (type !== "notify") return;
+
+        for (const message of messages) {
+          try {
+            await handleMessage(message);
+          } catch (error) {
+            console.error(
+              "Message error:",
+              error.message
+            );
+          }
+        }
+      }
+    );
 
   } catch (error) {
-    console.error("WhatsApp startup error:", error.message);
-    setTimeout(startWhatsApp, 5000);
+    console.error(
+      "WhatsApp startup error:",
+      error.message
+    );
+
+    sock = null;
+
+    setTimeout(() => {
+      startWhatsApp();
+    }, 5000);
+
   } finally {
     starting = false;
   }
 }
 
-// ===============================
+// =====================================
 // WEB SERVER
-// ===============================
+// =====================================
 
 app.get("/", (req, res) => {
   res.send(`
@@ -620,6 +717,10 @@ app.get("/status", (req, res) => {
     runtime: getRuntime()
   });
 });
+
+// =====================================
+// START SERVER
+// =====================================
 
 app.listen(PORT, () => {
   console.log(`${BOT_NAME} server running on port ${PORT}`);
