@@ -59,7 +59,7 @@ app.post("/pair", async (req, res) => {
     return res.send("WhatsApp is still starting. Try again shortly.");
   }
 
-  if (authState.creds.registered) {
+  if (authState.state.creds.registered) {
     return res.send("WhatsApp is already connected.");
   }
 
