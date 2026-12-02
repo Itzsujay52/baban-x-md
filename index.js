@@ -3,6 +3,7 @@ const express = require("express");
 const pino = require("pino");
 const fs = require("fs");
 const path = require("path");
+const os = require("os");
 
 const {
   default: makeWASocket,
@@ -11,6 +12,10 @@ const {
   DisconnectReason
 } = require("@whiskeysockets/baileys");
 
+// ===============================
+// BABAN X MD - CONFIGURATION
+// ===============================
+
 const app = express();
 app.use(express.urlencoded({ extended: true }));
 
@@ -18,15 +23,26 @@ const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
 const SETTINGS_FILE = path.join(SESSION_DIR, "baban-settings.json");
 
-const OWNER_NUMBER = String(process.env.OWNER_NUMBER || "").replace(/\D/g, "");
+let OWNER_NUMBER = "";
+const ENV_OWNER_NUMBER = String(process.env.OWNER_NUMBER || "")
+  .replace(/\D/g, "");
 
 let sock = null;
 let connectionState = "starting";
 let starting = false;
+
 let settings = {
   prefix: ".",
   mode: "public"
 };
+
+const BOT_NAME = "BABAN X MD";
+const BOT_VERSION = "1.0.0";
+const CREATOR_NAME = "BABAN";
+
+// ===============================
+// MENU CATEGORIES
+// ===============================
 
 const menuSections = [
   {
@@ -40,10 +56,9 @@ const menuSections = [
   {
     title: "𝑺𝒀𝑺𝑻𝑬𝑴 & 𝑺𝑬𝑻𝑻𝑰𝑵𝑮𝑺",
     commands: [
-      ".menu", ".help", ".alive", ".ping",
-      ".runtime", ".status", ".prefix", ".mode",
-      ".version", ".info", ".repo", ".uptime",
-      ".speed", ".system", ".jid", ".time"
+      ".menu", ".help", ".info", ".repo",
+      ".uptime", ".speed", ".system", ".jid",
+      ".time", ".date"
     ]
   },
   {
@@ -129,17 +144,41 @@ const menuSections = [
   {
     title: "𝑪𝑶𝑵𝑻𝑨𝑪𝑻 & 𝑩𝑶𝑻 𝑰𝑵𝑭𝑶",
     commands: [
-      ".owner", ".creator", ".contact", ".support",
-      ".report", ".about", ".botinfo", ".credits"
+      ".contact", ".support", ".report",
+      ".about", ".credits"
     ]
   }
 ];
 
+// ===============================
+// HELPER FUNCTIONS
+// ===============================
+
+function getDigits(value) {
+  return String(value || "")
+    .split("@")[0]
+    .split(":")[0]
+    .replace(/\D/g, "");
+}
+
 function loadSettings() {
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
-      const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+      const saved = JSON.parse(
+        fs.readFileSync(SETTINGS_FILE, "utf8")
+      );
+
       settings = { ...settings, ...saved };
+
+      if (!["public", "private"].includes(settings.mode)) {
+        settings.mode = "public";
+      }
+
+      if (typeof settings.prefix !== "string" ||
+          !settings.prefix ||
+          settings.prefix.length > 3) {
+        settings.prefix = ".";
+      }
     }
   } catch (error) {
     console.error("Settings load error:", error.message);
@@ -147,45 +186,73 @@ function loadSettings() {
 }
 
 function saveSettings() {
-  fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+  fs.writeFileSync(
+    SETTINGS_FILE,
+    JSON.stringify(settings, null, 2)
+  );
 }
 
 function getRuntime() {
   const seconds = Math.floor(process.uptime());
-  const hours = Math.floor(seconds / 3600);
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   const secs = seconds % 60;
-  return `${hours}h ${minutes}m ${secs}s`;
+
+  return `${days}d ${hours}h ${minutes}m ${secs}s`;
+}
+
+function getSystemInfo() {
+  const total = os.totalmem();
+  const free = os.freemem();
+  const used = total - free;
+
+  return {
+    ram: `${(used / 1024 / 1024 / 1024).toFixed(2)} GB / ${(total / 1024 / 1024 / 1024).toFixed(2)} GB`,
+    platform: os.platform(),
+    architecture: os.arch(),
+    cpu: os.cpus()[0]?.model || "Unknown",
+    cores: os.cpus().length
+  };
 }
 
 function getMenu() {
-  let menu = `
-             𝑩𝑨𝑩𝑨𝑵 𝑿 𝑴𝑫
-━━━━━━━━━━━━━━━━━━━━━━━━
+  const system = getSystemInfo();
 
-╭━━〔 𝑩𝑶𝑻 𝑰𝑵𝑭𝑶 〕
-┃ 𝑶𝒘𝒏𝒆𝒓   : 𝑩𝑨𝑩𝑨𝑵
-┃ 𝑪𝒓𝒆𝒂𝒕𝒐𝒓 : 𝑩𝑨𝑩𝑨𝑵
-┃ 𝑷𝒓𝒆𝒇𝒊𝒙  : ${settings.prefix}
-┃ 𝑴𝒐𝒅𝒆    : ${settings.mode.toUpperCase()}
-┃ 𝑺𝒕𝒂𝒕𝒖𝒔  : ${connectionState.toUpperCase()}
-╰━━━━━━━━━━━━━━━━━━━━━━━━
+  let menu = `
+          𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+╭━━〔 𝐁𝐎𝐓 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍 〕
+┃
+┃ 𝐎𝐰𝐧𝐞𝐫    : ${CREATOR_NAME}
+┃ 𝐂𝐫𝐞𝐚𝐭𝐨𝐫  : ${CREATOR_NAME}
+┃ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧  : ${BOT_VERSION}
+┃ 𝐏𝐫𝐞𝐟𝐢𝐱   : ${settings.prefix}
+┃ 𝐌𝐨𝐝𝐞     : ${settings.mode.toUpperCase()}
+┃ 𝐒𝐭𝐚𝐭𝐮𝐬   : ${connectionState.toUpperCase()}
+┃ 𝐏𝐢𝐧𝐠     : Online
+┃ 𝐔𝐩𝐭𝐢𝐦𝐞   : ${getRuntime()}
+┃ 𝐑𝐀𝐌      : ${system.ram}
+┃ 𝐂𝐏𝐔      : ${system.cores} Cores
+┃
+╰━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 `;
 
   for (const section of menuSections) {
-    menu += `\n╭━━〔 ${section.title} 〕\n`;
+    menu += `╭━━〔 ${section.title} 〕\n`;
 
     for (const command of section.commands) {
-      menu += `┃  ◦ ${command}\n`;
+      menu += `┃ ❍ ${command}\n`;
     }
 
-    menu += "╰━━━━━━━━━━━━━━━━━━━━━━━━\n";
+    menu += "╰━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n";
   }
 
   menu += `
-━━━━━━━━━━━━━━━━━━━━━━━━
-       𝑷𝑶𝑾𝑬𝑹𝑬𝑫 𝑩𝒀 𝑩𝑨𝑩𝑨𝑵 𝑿 𝑴𝑫
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+       𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐁𝐀𝐁𝐀𝐍
 `;
 
   return menu;
@@ -211,17 +278,31 @@ async function sendLongMessage(jid, text) {
   }
 }
 
+async function reply(jid, text) {
+  if (!sock) return;
+  await sock.sendMessage(jid, { text });
+}
+
+// ===============================
+// MESSAGE HANDLER
+// ===============================
+
 async function handleMessage(message) {
-  if (!message.message || message.key.fromMe) return;
+  if (!message.message) return;
 
   const jid = message.key.remoteJid;
+
   if (!jid || jid === "status@broadcast") return;
 
+  const msg = message.message.ephemeralMessage?.message ||
+              message.message.viewOnceMessage?.message ||
+              message.message;
+
   const body =
-    message.message.conversation ||
-    message.message.extendedTextMessage?.text ||
-    message.message.imageMessage?.caption ||
-    message.message.videoMessage?.caption ||
+    msg.conversation ||
+    msg.extendedTextMessage?.text ||
+    msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
     "";
 
   const raw = body.trim();
@@ -233,107 +314,204 @@ async function handleMessage(message) {
   const parts = raw.slice(prefix.length).trim().split(/\s+/);
   const command = (parts.shift() || "").toLowerCase();
   const args = parts;
-  const sender = jid.split("@")[0];
-  const isOwner = OWNER_NUMBER && sender === OWNER_NUMBER;
 
+  if (!command) return;
+
+  // Group sender is participant, not group JID.
+  const senderJid = message.key.fromMe
+    ? ""
+    : (message.key.participant || jid);
+
+  const senderNumber = message.key.fromMe
+    ? OWNER_NUMBER
+    : getDigits(senderJid);
+
+  const isOwner = Boolean(
+    OWNER_NUMBER && senderNumber === OWNER_NUMBER
+  );
+
+  // Private mode: only the paired owner can use commands.
   if (settings.mode === "private" && !isOwner) return;
 
+  // MENU
   if (command === "menu" || command === "help") {
     await sendLongMessage(jid, getMenu());
     return;
   }
 
+  // PING
   if (command === "ping") {
-    await sock.sendMessage(jid, { text: "Pong! 🏓 BABAN X MD is active." });
+    await reply(jid, "🏓 Pong!\nBABAN X MD is active.");
     return;
   }
 
+  // ALIVE
   if (command === "alive") {
-    await sock.sendMessage(jid, {
-      text: "𝑩𝑨𝑩𝑨𝑵 𝑿 𝑴𝑫\nStatus: ONLINE\nMode: " +
-        settings.mode.toUpperCase()
-    });
+    await reply(
+      jid,
+      `𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃\n\nStatus : ${connectionState.toUpperCase()}\nMode : ${settings.mode.toUpperCase()}\nRuntime : ${getRuntime()}`
+    );
     return;
   }
 
-  if (command === "runtime" || command === "uptime") {
-    await sock.sendMessage(jid, { text: "Runtime: " + getRuntime() });
-    return;
-  }
-
+  // OWNER / CREATOR
   if (command === "owner" || command === "creator") {
-    await sock.sendMessage(jid, { text: "𝑩𝑨𝑩𝑨𝑵" });
+    await reply(jid, `𝐎𝐰𝐧𝐞𝐫 : ${CREATOR_NAME}\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 : ${CREATOR_NAME}`);
     return;
   }
 
-  if (command === "prefix" || command === "setprefix") {
+  // RUNTIME
+  if (command === "runtime" || command === "uptime") {
+    await reply(jid, "⏱ Runtime: " + getRuntime());
+    return;
+  }
+
+  // PREFIX VIEW
+  if (command === "prefix") {
+    await reply(jid, `Current prefix: ${settings.prefix}\nChange it with: ${settings.prefix}setprefix !`);
+    return;
+  }
+
+  // SET PREFIX
+  if (command === "setprefix") {
     if (!isOwner) {
-      await sock.sendMessage(jid, { text: "Only the bot owner can change the prefix." });
+      await reply(jid, "Only the Master Owner can change the prefix.");
       return;
     }
 
     const newPrefix = args[0];
-    if (!newPrefix || newPrefix.length > 3) {
-      await sock.sendMessage(jid, { text: `Current prefix: ${settings.prefix}\nUse: ${settings.prefix}prefix !` });
+
+    if (!newPrefix || newPrefix.length > 3 || /\s/.test(newPrefix)) {
+      await reply(jid, `Use: ${prefix}setprefix !\nMaximum 3 characters.`);
       return;
     }
 
     settings.prefix = newPrefix;
     saveSettings();
 
-    await sock.sendMessage(jid, { text: "Prefix changed to: " + newPrefix });
+    await reply(jid, "✅ Prefix changed to: " + newPrefix);
     return;
   }
 
+  // MODE
   if (command === "mode") {
     if (!isOwner) {
-      await sock.sendMessage(jid, { text: "Only the bot owner can change mode." });
+      await reply(jid, "Only the Master Owner can change bot mode.");
       return;
     }
 
     const mode = (args[0] || "").toLowerCase();
+
     if (!["public", "private"].includes(mode)) {
-      await sock.sendMessage(jid, { text: "Use: " + prefix + "mode public OR private" });
+      await reply(jid, `Use: ${prefix}mode public\nor\n${prefix}mode private`);
       return;
     }
 
     settings.mode = mode;
     saveSettings();
 
-    await sock.sendMessage(jid, { text: "Mode changed to " + mode.toUpperCase() });
+    await reply(jid, `✅ Mode changed to ${mode.toUpperCase()}`);
     return;
   }
 
-  if (command === "status" || command === "botinfo") {
-    await sock.sendMessage(jid, {
-      text: `BABAN X MD\nConnection: ${connectionState}\nMode: ${settings.mode}\nPrefix: ${settings.prefix}`
-    });
+  // STATUS / BOT INFO
+  if (command === "status" || command === "botinfo" || command === "info") {
+    const system = getSystemInfo();
+
+    await reply(
+      jid,
+      `𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃\n\nConnection : ${connectionState}\nMode : ${settings.mode}\nPrefix : ${settings.prefix}\nVersion : ${BOT_VERSION}\nRuntime : ${getRuntime()}\nRAM : ${system.ram}`
+    );
     return;
   }
 
+  // VERSION
+  if (command === "version") {
+    await reply(jid, `${BOT_NAME}\nVersion: ${BOT_VERSION}`);
+    return;
+  }
+
+  // SYSTEM
+  if (command === "system") {
+    const system = getSystemInfo();
+
+    await reply(
+      jid,
+      `𝐒𝐘𝐒𝐓𝐄𝐌 𝐈𝐍𝐅𝐎\n\nPlatform: ${system.platform}\nArchitecture: ${system.architecture}\nCPU: ${system.cpu}\nCores: ${system.cores}\nRAM: ${system.ram}`
+    );
+    return;
+  }
+
+  // SPEED
+  if (command === "speed") {
+    const start = Date.now();
+    await reply(jid, `Response speed: ${Date.now() - start} ms`);
+    return;
+  }
+
+  // DATE / TIME
+  if (command === "time") {
+    await reply(jid, "Current time: " + new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }));
+    return;
+  }
+
+  if (command === "date") {
+    await reply(jid, "Current date: " + new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }));
+    return;
+  }
+
+  // JID
   if (command === "jid") {
-    await sock.sendMessage(jid, { text: "Chat JID: " + jid });
+    await reply(jid, "Chat JID: " + jid);
     return;
   }
 
-  const listed = menuSections.some(section => section.commands.includes(prefix + command));
+  // SUPPORT
+  if (command === "support" || command === "contact") {
+    await reply(jid, "BABAN X MD Support\nSupport contact has not been configured yet.");
+    return;
+  }
+
+  // COMMANDS NOT YET CONFIGURED
+  const listed = menuSections.some(section =>
+    section.commands.includes(prefix + command)
+  );
 
   if (listed) {
-    await sock.sendMessage(jid, {
-      text: `The command "${command}" is listed in the menu, but its feature is not configured yet.`
-    });
+    await reply(
+      jid,
+      `⚙️ The "${command}" command is listed in the menu, but its feature is not configured yet.`
+    );
   }
 }
 
+// ===============================
+// WHATSAPP CONNECTION
+// ===============================
+
 async function startWhatsApp() {
   if (starting) return;
+
   starting = true;
 
   try {
     await fs.promises.mkdir(SESSION_DIR, { recursive: true });
     loadSettings();
 
-    const { state, saveCreds } = await useMultiFileAuthState(SESSION_DIR);
+    const { state, saveCreds } =
+      await useMultiFileAuthState(SESSION_DIR);
+
+    // Automatically identify the paired WhatsApp account.
+    OWNER_NUMBER =
+      getDigits(state.creds.me?.id) ||
+      ENV_OWNER_NUMBER;
+
+    if (OWNER_NUMBER) {
+      console.log("Master Owner detected from saved session.");
+    } else {
+      console.log("Owner identity is not available yet.");
+    }
+
     const { version } = await fetchLatestBaileysVersion();
 
     const newSocket = makeWASocket({
@@ -342,7 +520,9 @@ async function startWhatsApp() {
       logger: pino({ level: "silent" }),
       printQRInTerminal: false,
       connectTimeoutMs: 60000,
-      defaultQueryTimeoutMs: 60000
+      defaultQueryTimeoutMs: 60000,
+      markOnlineOnConnect: false,
+      syncFullHistory: false
     });
 
     sock = newSocket;
@@ -359,25 +539,34 @@ async function startWhatsApp() {
       }
 
       if (connection === "open") {
-        console.log("WhatsApp connected successfully!");
+        // Refresh owner identity when credentials are updated.
+        OWNER_NUMBER =
+          getDigits(newSocket.user?.id) ||
+          OWNER_NUMBER ||
+          ENV_OWNER_NUMBER;
+
+        console.log("BABAN X MD connected successfully!");
+        console.log("Master Owner identity loaded:", Boolean(OWNER_NUMBER));
       }
 
       if (connection === "close") {
         const code = lastDisconnect?.error?.output?.statusCode;
+
         connectionState = "disconnected";
         sock = null;
 
         if (code === DisconnectReason.loggedOut) {
-          console.log("WhatsApp logged out. Fresh pairing is required.");
+          console.log("WhatsApp logged out. Pairing is required.");
           return;
         }
 
+        console.log("Reconnecting WhatsApp...");
         setTimeout(startWhatsApp, 5000);
       }
     });
 
     newSocket.ev.on("messages.upsert", async ({ messages, type }) => {
-      if (type !== "notify") return;
+      if (type !== "notify" && type !== "append") return;
 
       for (const message of messages) {
         try {
@@ -396,8 +585,24 @@ async function startWhatsApp() {
   }
 }
 
+// ===============================
+// WEB SERVER
+// ===============================
+
 app.get("/", (req, res) => {
-  res.send("<h2>BABAN X MD</h2><p>WhatsApp Bot Server is running.</p>");
+  res.send(`
+    <html>
+      <head>
+        <title>BABAN X MD</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+      </head>
+      <body style="background:#101010;color:white;text-align:center;font-family:Arial;padding:40px">
+        <h1>BABAN X MD</h1>
+        <p>WhatsApp Bot Server is running.</p>
+        <p>Status: ${connectionState}</p>
+      </body>
+    </html>
+  `);
 });
 
 app.get("/health", (req, res) => {
@@ -406,13 +611,17 @@ app.get("/health", (req, res) => {
 
 app.get("/status", (req, res) => {
   res.json({
+    bot: BOT_NAME,
+    version: BOT_VERSION,
     status: connectionState,
     mode: settings.mode,
-    prefix: settings.prefix
+    prefix: settings.prefix,
+    ownerConfigured: Boolean(OWNER_NUMBER),
+    runtime: getRuntime()
   });
 });
 
 app.listen(PORT, () => {
-  console.log("BABAN X MD server running on port " + PORT);
+  console.log(`${BOT_NAME} server running on port ${PORT}`);
   startWhatsApp();
 });
