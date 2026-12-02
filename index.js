@@ -1,5 +1,8 @@
 
 const express = require("express");
+const fs = require("fs/promises");
+const path = require("path");
+
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -10,11 +13,16 @@ const {
 const QRCode = require("qrcode");
 
 const app = express();
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
+const RESET_MARKER = path.join(SESSION_DIR, ".reset-done");
+
+// Reset old session only once.
+const RESET_SESSION_ONCE = true;
 
 let sock = null;
 let qrCode = "";
@@ -24,16 +32,37 @@ let socketReady = false;
 let pairingInProgress = false;
 let retryTimer = null;
 
-const sleep = (ms) =>
+const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
 
 async function startWhatsApp() {
-  if (starting) return;
+  if (starting || connected) return;
 
   starting = true;
   socketReady = false;
 
   try {
+    await fs.mkdir(SESSION_DIR, { recursive: true });
+
+    if (RESET_SESSION_ONCE) {
+      try {
+        await fs.access(RESET_MARKER);
+      } catch {
+        await fs.rm(SESSION_DIR, {
+          recursive: true,
+          force: true
+        });
+
+        await fs.mkdir(SESSION_DIR, {
+          recursive: true
+        });
+
+        await fs.writeFile(RESET_MARKER, "done");
+
+        console.log("Old session reset once.");
+      }
+    }
+
     const { state, saveCreds } =
       await useMultiFileAuthState(SESSION_DIR);
 
@@ -44,7 +73,7 @@ async function startWhatsApp() {
       version = result.version;
       console.log("WhatsApp Web version:", version);
     } catch (error) {
-      console.log("Could not fetch latest version. Using default.");
+      console.log("Using default WhatsApp version.");
     }
 
     const options = {
@@ -65,21 +94,21 @@ async function startWhatsApp() {
 
     sock.ev.on("creds.update", saveCreds);
 
-    sock.ev.on("connection.update", async (update) => {
+    sock.ev.on("connection.update", async update => {
       const { connection, qr, lastDisconnect } = update;
-
-      if (connection === "connecting") {
-        socketReady = true;
-        console.log("Connecting to WhatsApp...");
-      }
 
       if (qr) {
         try {
           qrCode = await QRCode.toDataURL(qr);
-          console.log("New QR generated");
+          socketReady = true;
+          console.log("WhatsApp pairing is ready.");
         } catch (error) {
-          console.log("QR generation failed:", error.message);
+          console.log("QR event error:", error.message);
         }
+      }
+
+      if (connection === "connecting") {
+        console.log("Connecting to WhatsApp...");
       }
 
       if (connection === "open") {
@@ -88,7 +117,7 @@ async function startWhatsApp() {
         starting = false;
         qrCode = "";
 
-        console.log("WhatsApp connected successfully");
+        console.log("BABAN X MD connected successfully!");
       }
 
       if (connection === "close") {
@@ -96,6 +125,7 @@ async function startWhatsApp() {
         socketReady = false;
         starting = false;
         sock = null;
+        qrCode = "";
 
         const code =
           lastDisconnect?.error?.output?.statusCode;
@@ -103,7 +133,7 @@ async function startWhatsApp() {
         console.log("WhatsApp disconnected. Code:", code);
 
         if (code === DisconnectReason.loggedOut) {
-          console.log("Logged out. Pair again.");
+          console.log("Logged out. Fresh pairing required.");
           return;
         }
 
@@ -158,9 +188,7 @@ async function startWhatsApp() {
 
     if (retryTimer) clearTimeout(retryTimer);
 
-    retryTimer = setTimeout(() => {
-      startWhatsApp();
-    }, 15000);
+    retryTimer = setTimeout(startWhatsApp, 15000);
   }
 }
 
@@ -184,38 +212,24 @@ app.get("/status", (req, res) => {
   });
 });
 
-app.get("/qr", (req, res) => {
-  if (connected) {
-    return res.send("WhatsApp already connected");
-  }
-
-  if (!qrCode) {
-    return res.send("QR not ready. Please refresh later.");
-  }
-
-  res.send(`
-    <h2>BABAN X MD QR Scan</h2>
-    <img src="${qrCode}" width="300"/>
-  `);
-});
-
 app.get("/pair", (req, res) => {
   res.send(`
     <!DOCTYPE html>
     <html>
     <head>
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>BABAN X MD Pair</title>
+      <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+      <title>BABAN X MD Pairing</title>
     </head>
     <body style="font-family:Arial;text-align:center;padding:25px">
       <h2>BABAN X MD</h2>
-      <p>Enter your WhatsApp number with country code.</p>
+      <p>Enter WhatsApp number with country code.</p>
 
       <form id="pairForm">
         <input
           id="number"
           type="tel"
-          placeholder="Country code + number"
+          placeholder="Example: 919876543210"
           required
           style="padding:12px;width:90%;max-width:300px"
         />
@@ -253,10 +267,10 @@ app.get("/pair", (req, res) => {
 
               result.textContent = response.ok
                 ? "Your pairing code: " + data.pairingCode
-                : data.error || "Could not generate code";
+                : data.error || "Pairing failed.";
 
             } catch (error) {
-              result.textContent = "Connection error";
+              result.textContent = "Connection error.";
             }
           });
       </script>
@@ -269,9 +283,9 @@ app.post("/pair", async (req, res) => {
   const number = String(req.body.number || "")
     .replace(/\D/g, "");
 
-  if (!number) {
+  if (!/^\d{8,15}$/.test(number)) {
     return res.status(400).json({
-      error: "Phone number required with country code."
+      error: "Enter a valid number with country code."
     });
   }
 
@@ -283,13 +297,13 @@ app.post("/pair", async (req, res) => {
 
   if (pairingInProgress) {
     return res.status(409).json({
-      error: "Pairing is already in progress."
+      error: "Pairing already in progress."
     });
   }
 
   if (!sock || !socketReady) {
     return res.status(503).json({
-      error: "WhatsApp is starting. Please wait and try again."
+      error: "WhatsApp is starting. Wait for pairing readiness."
     });
   }
 
@@ -301,13 +315,15 @@ app.post("/pair", async (req, res) => {
     const pairingCode =
       await sock.requestPairingCode(number);
 
-    res.json({ pairingCode });
+    console.log("Pairing code generated successfully.");
+
+    return res.json({ pairingCode });
 
   } catch (error) {
     console.error("Pairing error:", error);
 
-    res.status(500).json({
-      error: "Pairing failed. Please check Railway logs."
+    return res.status(500).json({
+      error: "Pairing failed. Check Railway logs."
     });
 
   } finally {
