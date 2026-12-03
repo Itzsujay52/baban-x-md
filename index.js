@@ -1,3 +1,4 @@
+
 const express = require("express");
 const pino = require("pino");
 const fs = require("fs");
@@ -21,6 +22,7 @@ app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
+
 const SETTINGS_FILE = path.join(
   SESSION_DIR,
   "baban-settings.json"
@@ -46,111 +48,128 @@ let settings = {
 };
 
 // =====================================
+// STYLISH FONT
+// =====================================
+
+function stylish(text) {
+  const normal =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+  const fancy =
+    "𝘼𝘽𝘾𝘿𝙀𝙁𝙂𝙃𝙄𝙅𝙆𝙇𝙈𝙉𝙊𝙋𝙌𝙍𝙎𝙏𝙐𝙑𝙒𝙓𝙔𝙕𝙖𝙗𝙘𝙙𝙚𝙛𝙜𝙝𝙞𝙟𝙠𝙡𝙢𝙣𝙤𝙥𝙦𝙧𝙨𝙩𝙪𝙫𝙬𝙭𝙮𝙯";
+
+  return String(text).split("").map(char => {
+    const index = normal.indexOf(char);
+    return index === -1 ? char : fancy[index];
+  }).join("");
+}
+
+// =====================================
 // MENU CATEGORIES
 // =====================================
 
 const menuSections = [
   {
-    title: "𝑶𝑾𝑵𝑬𝑹 𝑪𝑶𝑴𝑴𝑨𝑵𝑫𝑺",
+    title: "𝐎𝐖𝐍𝐄𝐑",
     commands: [
-      ".owner", ".creator", ".setprefix", ".prefix",
-      ".mode", ".status", ".runtime", ".ping",
-      ".alive", ".botinfo", ".version", ".support"
+      "owner", "creator", "setprefix", "prefix",
+      "mode", "status", "runtime", "ping",
+      "alive", "botinfo", "version", "support"
     ]
   },
   {
-    title: "𝑺𝒀𝑺𝑻𝑬𝑴 & 𝑺𝑬𝑻𝑻𝑰𝑵𝑮𝑺",
+    title: "𝐆𝐄𝐍𝐄𝐑𝐀𝐋",
     commands: [
-      ".menu", ".help", ".info", ".repo",
-      ".uptime", ".speed", ".system", ".jid",
-      ".time", ".date"
+      "menu", "help", "info", "repo",
+      "uptime", "speed", "system", "jid",
+      "time", "date"
     ]
   },
   {
-    title: "𝑮𝑹𝑶𝑼𝑷 𝑴𝑨𝑵𝑨𝑮𝑬𝑴𝑬𝑵𝑻",
+    title: "𝐆𝐑𝐎𝐔𝐏",
     commands: [
-      ".groupinfo", ".grouplink", ".revoke", ".tagall",
-      ".hidetag", ".promote", ".demote", ".kick",
-      ".add", ".welcome", ".goodbye", ".antilink",
-      ".mute", ".unmute", ".open", ".close"
+      "groupinfo", "grouplink", "revoke", "tagall",
+      "hidetag", "promote", "demote", "kick",
+      "add", "welcome", "goodbye", "antilink",
+      "mute", "unmute", "open", "close"
     ]
   },
   {
-    title: "𝑫𝑶𝑾𝑵𝑳𝑶𝑨𝑫 𝑪𝑬𝑵𝑻𝑬𝑹",
+    title: "𝐃𝐎𝐖𝐍𝐋𝐎𝐀𝐃𝐄𝐑",
     commands: [
-      ".play", ".song", ".video", ".ytv", ".yta",
-      ".mp3", ".mp4", ".instagram", ".facebook",
-      ".tiktok", ".twitter", ".spotify", ".mediafire",
-      ".pinterest", ".gdrive", ".lyrics", ".soundcloud"
+      "play", "song", "video", "ytv", "yta",
+      "mp3", "mp4", "instagram", "facebook",
+      "tiktok", "twitter", "spotify", "mediafire",
+      "pinterest", "gdrive", "lyrics", "soundcloud"
     ]
   },
   {
-    title: "𝑨𝑹𝑻𝑰𝑭𝑰𝑪𝑰𝑨𝑳 𝑰𝑵𝑻𝑬𝑳𝑳𝑰𝑮𝑬𝑵𝑪𝑬",
+    title: "𝐀𝐈",
     commands: [
-      ".ai", ".gpt", ".ask", ".gemini", ".translate",
-      ".imagine", ".describe", ".summarize", ".rewrite",
-      ".grammar", ".explain", ".story", ".caption",
-      ".question", ".coder", ".chat"
+      "ai", "gpt", "ask", "gemini", "translate",
+      "imagine", "describe", "summarize", "rewrite",
+      "grammar", "explain", "story", "caption",
+      "question", "coder", "chat"
     ]
   },
   {
-    title: "𝑴𝑬𝑫𝑰𝑨 𝑪𝑬𝑵𝑻𝑬𝑹",
+    title: "𝐌𝐄𝐃𝐈𝐀",
     commands: [
-      ".sticker", ".take", ".toimg", ".tomp4", ".tomp3",
-      ".togif", ".blur", ".crop", ".resize", ".compress",
-      ".enhance", ".circle", ".gray", ".invert",
-      ".wanted", ".wasted"
+      "sticker", "take", "toimg", "tomp4", "tomp3",
+      "togif", "blur", "crop", "resize", "compress",
+      "enhance", "circle", "gray", "invert",
+      "wanted", "wasted"
     ]
   },
   {
-    title: "𝑻𝑬𝑿𝑻 & 𝑭𝑶𝑵𝑻",
+    title: "𝐓𝐄𝐗𝐓 & 𝐅𝐎𝐍𝐓",
     commands: [
-      ".font", ".fancy", ".style", ".bold", ".italic",
-      ".reverse", ".mirror", ".small", ".big", ".tiny",
-      ".bubble", ".symbol", ".unicode", ".attp",
-      ".ttp", ".quote"
+      "font", "fancy", "style", "bold", "italic",
+      "reverse", "mirror", "small", "big", "tiny",
+      "bubble", "symbol", "unicode", "attp",
+      "ttp", "quote"
     ]
   },
   {
-    title: "𝑻𝑶𝑶𝑳𝑺 & 𝑼𝑻𝑰𝑳𝑰𝑻𝑰𝑬𝑺",
+    title: "𝐓𝐎𝐎𝐋𝐒",
     commands: [
-      ".qr", ".readqr", ".calc", ".pdf", ".topdf",
-      ".totext", ".tts", ".shorturl", ".weather",
-      ".currency", ".date", ".timer", ".count",
-      ".encode", ".decode", ".base64"
+      "qr", "readqr", "calc", "pdf", "topdf",
+      "totext", "tts", "shorturl", "weather",
+      "currency", "timer", "count",
+      "encode", "decode", "base64"
     ]
   },
   {
-    title: "𝑭𝑼𝑵 & 𝑬𝑵𝑻𝑬𝑹𝑻𝑨𝑰𝑵𝑴𝑬𝑵𝑻",
+    title: "𝐅𝐔𝐍",
     commands: [
-      ".joke", ".meme", ".quiz", ".riddle", ".trivia",
-      ".fact", ".compliment", ".truth", ".dare",
-      ".roll", ".flip", ".guess", ".rps", ".8ball",
-      ".choose", ".dice"
+      "joke", "meme", "quiz", "riddle", "trivia",
+      "fact", "compliment", "truth", "dare",
+      "roll", "flip", "guess", "rps", "8ball",
+      "choose", "dice"
     ]
   },
   {
-    title: "𝑺𝑬𝑨𝑹𝑪𝑯 & 𝑰𝑵𝑭𝑶",
+    title: "𝐒𝐄𝐀𝐑𝐂𝐇 & 𝐈𝐍𝐅𝐎",
     commands: [
-      ".google", ".wiki", ".search", ".youtube",
-      ".movie", ".anime", ".manga", ".news",
-      ".lyrics", ".define", ".dictionary", ".github",
-      ".npm", ".country", ".meaning", ".map"
+      "google", "wiki", "search", "youtube",
+      "movie", "anime", "manga", "news",
+      "lyrics", "define", "dictionary", "github",
+      "npm", "country", "meaning", "map"
     ]
   },
   {
-    title: "𝑺𝑬𝑪𝑼𝑹𝑰𝑻𝒀 & 𝑷𝑹𝑶𝑻𝑬𝑪𝑻𝑰𝑶𝑵",
+    title: "𝐒𝐄𝐂𝐔𝐑𝐈𝐓𝐘",
     commands: [
-      ".antilink", ".antispam", ".antiflood",
-      ".antitag", ".warn", ".unwarn", ".warnings",
-      ".filter", ".security", ".safemode"
+      "antilink", "antispam", "antiflood",
+      "antitag", "warn", "unwarn", "warnings",
+      "filter", "security", "safemode"
     ]
   },
   {
-    title: "𝑪𝑶𝑵𝑻𝑨𝑪𝑻 & 𝑩𝑶𝑻 𝑰𝑵𝑭𝑶",
+    title: "𝐁𝐎𝐓 𝐈𝐍𝐅𝐎",
     commands: [
-      ".contact", ".support", ".report",
-      ".about", ".credits"
+      "contact", "support", "report",
+      "about", "credits"
     ]
   }
 ];
@@ -221,7 +240,9 @@ function getSystemInfo() {
   const cpus = os.cpus();
 
   return {
-    ram: `${(used / 1024 / 1024 / 1024).toFixed(2)} GB / ${(total / 1024 / 1024 / 1024).toFixed(2)} GB`,
+    ram:
+      `${(used / 1024 ** 3).toFixed(2)} GB / ` +
+      `${(total / 1024 ** 3).toFixed(2)} GB`,
     platform: os.platform(),
     architecture: os.arch(),
     cpu: cpus[0]?.model || "Unknown",
@@ -230,46 +251,48 @@ function getSystemInfo() {
 }
 
 // =====================================
-// MENU
+// STYLISH MENU
 // =====================================
 
 function getMenu() {
   const system = getSystemInfo();
 
+  const date = new Date().toLocaleDateString("en-GB", {
+    timeZone: "Asia/Kolkata"
+  });
+
   let menu = `
-╭━━━〔 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃 〕━━━╮
-┃
-┃  ✦ 𝐁𝐎𝐓 𝐈𝐍𝐅𝐎𝐑𝐌𝐀𝐓𝐈𝐎𝐍
-┃
-┃  ◈ Owner    : ${CREATOR_NAME}
-┃  ◈ Creator  : ${CREATOR_NAME}
-┃  ◈ Version  : ${BOT_VERSION}
-┃  ◈ Prefix   : ${settings.prefix}
-┃  ◈ Mode     : ${settings.mode.toUpperCase()}
-┃  ◈ Status   : ${connectionState.toUpperCase()}
-┃  ◈ Uptime   : ${getRuntime()}
-┃  ◈ RAM      : ${system.ram}
-┃  ◈ CPU      : ${system.cores} Cores
-┃
-╰━━━━━━━━━━━━━━━━━━━━━━
+𝆺𝅥𝆬⎯꯭᪳ꜛ𓆩𝐁֟͜𝐀𝐁𝐀𝐍 𝐗 𝐌͢𝐃𓆪ː͢˺ ⃪꯭꯭𝆺𝅥𝆬
+
+╭══════════════⊷
+┃ ❍ 𝐁𝐨𝐭 : 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
+┃ ❍ 𝐔𝐬𝐞𝐫 : ${CREATOR_NAME}
+┃ ❍ 𝐃𝐚𝐭𝐞 : ${date}
+┃ ❍ 𝐔𝐩𝐭𝐢𝐦𝐞 : ${getRuntime()}
+┃ ❍ 𝐏𝐥𝐮𝐠𝐢𝐧 : ${menuSections.reduce((n, s) => n + s.commands.length, 0)}
+┃ ❍ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧 : ${BOT_VERSION}
+┃ ❍ 𝐑𝐚𝐦 : ${system.ram}
+┃ ❍ 𝐂𝐩𝐮 : ${system.cores} Cores
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 : ${settings.prefix}
+┃ ❍ 𝐒𝐞𝐫𝐯𝐞𝐫 : ${connectionState.toUpperCase()}
+╰═════════════════⊷
 
 `;
 
   for (const section of menuSections) {
-    menu += `╭───〔 ${section.title} 〕\n`;
+    menu += `*〄⟩ ${section.title} |-𓋜*\n`;
+    menu += `╭══════════════⊷\n`;
 
     for (const command of section.commands) {
-      menu += `│  ❍ ${command}\n`;
+      menu += `┃ ❍ ${settings.prefix}${stylish(command)}\n`;
     }
 
-    menu += `╰━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+    menu += `╰════════════════⊷\n\n`;
   }
 
   menu += `
-╭━━━━━━━━━━━━━━━━━━━━━━
-┃  𝐏𝐎𝐖𝐄𝐑𝐄𝐃 𝐁𝐘 𝐁𝐀𝐁𝐀𝐍
-┃  𝐓𝐇𝐀𝐍𝐊𝐒 𝐅𝐎𝐑 𝐔𝐒𝐈𝐍𝐆
-╰━━━━━━━━━━━━━━━━━━━━━━
+> 𝖡𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃 ⟩ - 𝐁𝐨𝐭 𝐯${BOT_VERSION}
+> _Crafted by "BABAN"_
 `;
 
   return menu;
@@ -416,7 +439,15 @@ async function handleMessage(message) {
 
   // PING
   if (command === "ping") {
-    await reply(jid, "🏓 Pong!\nBABAN X MD is active.");
+    await reply(
+      jid,
+      `╭══════════════⊷
+┃ 🏓 𝐏𝐨𝐧𝐠!
+┃ ❍ 𝐁𝐨𝐭 : 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
+┃ ❍ 𝐒𝐭𝐚𝐭𝐮𝐬 : 𝐎𝐍𝐋𝐈𝐍𝐄
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 : ${settings.prefix}
+╰════════════════⊷`
+    );
     return;
   }
 
@@ -424,7 +455,17 @@ async function handleMessage(message) {
   if (command === "alive") {
     await reply(
       jid,
-      `𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃\n\nStatus : ${connectionState.toUpperCase()}\nMode : ${settings.mode.toUpperCase()}\nRuntime : ${getRuntime()}`
+      `╭══════════════⊷
+┃ ❍ 𝘽𝘼𝘽𝘼𝙉 𝙓 𝙈𝘿
+┃ ❍ 𝐒𝐭𝐚𝐭𝐮𝐬 : ${stylish(connectionState.toUpperCase())}
+┃ ❍ 𝐌𝐨𝐝𝐞 : ${stylish(settings.mode.toUpperCase())}
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 : ${settings.prefix}
+┃ ❍ 𝐑𝐮𝐧𝐭𝐢𝐦𝐞 : ${getRuntime()}
+┃ ❍ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧 : ${BOT_VERSION}
+╰════════════════⊷
+
+> 𝖡𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
+> _Bot is alive and running!_`
     );
     return;
   }
@@ -433,14 +474,22 @@ async function handleMessage(message) {
   if (command === "owner" || command === "creator") {
     await reply(
       jid,
-      `𝐎𝐰𝐧𝐞𝐫 : ${CREATOR_NAME}\n𝐂𝐫𝐞𝐚𝐭𝐨𝐫 : ${CREATOR_NAME}`
+      `╭══════════════⊷
+┃ ❍ 𝐎𝐰𝐧𝐞𝐫 : ${CREATOR_NAME}
+┃ ❍ 𝐂𝐫𝐞𝐚𝐭𝐨𝐫 : ${CREATOR_NAME}
+╰════════════════⊷`
     );
     return;
   }
 
   // RUNTIME
   if (command === "runtime" || command === "uptime") {
-    await reply(jid, "⏱ Runtime: " + getRuntime());
+    await reply(
+      jid,
+      `╭══════════════⊷
+┃ ❍ 𝐑𝐮𝐧𝐭𝐢𝐦𝐞 : ${getRuntime()}
+╰════════════════⊷`
+    );
     return;
   }
 
@@ -448,7 +497,10 @@ async function handleMessage(message) {
   if (command === "prefix") {
     await reply(
       jid,
-      `Current prefix: ${settings.prefix}\nChange it with: ${settings.prefix}setprefix !`
+      `╭══════════════⊷
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 : ${settings.prefix}
+┃ ❍ 𝐔𝐬𝐚𝐠𝐞 : ${settings.prefix}setprefix !
+╰════════════════⊷`
     );
     return;
   }
@@ -477,7 +529,13 @@ async function handleMessage(message) {
     settings.prefix = newPrefix;
     saveSettings();
 
-    await reply(jid, "✅ Prefix changed to: " + newPrefix);
+    await reply(
+      jid,
+      `╭══════════════⊷
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 𝐔𝐩𝐝𝐚𝐭𝐞𝐝
+┃ ❍ 𝐍𝐞𝐰 : ${newPrefix}
+╰════════════════⊷`
+    );
     return;
   }
 
@@ -501,7 +559,13 @@ async function handleMessage(message) {
     settings.mode = mode;
     saveSettings();
 
-    await reply(jid, `✅ Mode changed to ${mode.toUpperCase()}`);
+    await reply(
+      jid,
+      `╭══════════════⊷
+┃ ❍ 𝐌𝐨𝐝𝐞 𝐔𝐩𝐝𝐚𝐭𝐞𝐝
+┃ ❍ 𝐍𝐞𝐰 : ${mode.toUpperCase()}
+╰════════════════⊷`
+    );
     return;
   }
 
@@ -515,14 +579,28 @@ async function handleMessage(message) {
 
     await reply(
       jid,
-      `𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃\n\nConnection : ${connectionState}\nMode : ${settings.mode}\nPrefix : ${settings.prefix}\nVersion : ${BOT_VERSION}\nRuntime : ${getRuntime()}\nRAM : ${system.ram}`
+      `╭══════════════⊷
+┃ ❍ 𝐁𝐨𝐭 : ${BOT_NAME}
+┃ ❍ 𝐂𝐨𝐧𝐧𝐞𝐜𝐭𝐢𝐨𝐧 : ${connectionState}
+┃ ❍ 𝐌𝐨𝐝𝐞 : ${settings.mode}
+┃ ❍ 𝐏𝐫𝐞𝐟𝐢𝐱 : ${settings.prefix}
+┃ ❍ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧 : ${BOT_VERSION}
+┃ ❍ 𝐑𝐮𝐧𝐭𝐢𝐦𝐞 : ${getRuntime()}
+┃ ❍ 𝐑𝐀𝐌 : ${system.ram}
+╰════════════════⊷`
     );
     return;
   }
 
   // VERSION
   if (command === "version") {
-    await reply(jid, `${BOT_NAME}\nVersion: ${BOT_VERSION}`);
+    await reply(
+      jid,
+      `╭══════════════⊷
+┃ ❍ 𝐁𝐨𝐭 : ${BOT_NAME}
+┃ ❍ 𝐕𝐞𝐫𝐬𝐢𝐨𝐧 : ${BOT_VERSION}
+╰════════════════⊷`
+    );
     return;
   }
 
@@ -532,7 +610,13 @@ async function handleMessage(message) {
 
     await reply(
       jid,
-      `𝐒𝐘𝐒𝐓𝐄𝐌 𝐈𝐍𝐅𝐎\n\nPlatform: ${system.platform}\nArchitecture: ${system.architecture}\nCPU: ${system.cpu}\nCores: ${system.cores}\nRAM: ${system.ram}`
+      `╭══════════════⊷
+┃ ❍ 𝐏𝐥𝐚𝐭𝐟𝐨𝐫𝐦 : ${system.platform}
+┃ ❍ 𝐀𝐫𝐜𝐡 : ${system.architecture}
+┃ ❍ 𝐂𝐏𝐔 : ${system.cpu}
+┃ ❍ 𝐂𝐨𝐫𝐞𝐬 : ${system.cores}
+┃ ❍ 𝐑𝐀𝐌 : ${system.ram}
+╰════════════════⊷`
     );
     return;
   }
@@ -543,7 +627,7 @@ async function handleMessage(message) {
 
     await reply(
       jid,
-      `Response speed: ${Date.now() - start} ms`
+      `🏓 𝐏𝐨𝐧𝐠!\n𝐑𝐞𝐩𝐥𝐲 𝐓𝐢𝐦𝐞 : ${Date.now() - start} ms`
     );
     return;
   }
@@ -552,10 +636,13 @@ async function handleMessage(message) {
   if (command === "time") {
     await reply(
       jid,
-      "Current time: " +
-      new Date().toLocaleTimeString("en-IN", {
-        timeZone: "Asia/Kolkata"
-      })
+      `╭══════════════⊷
+┃ ❍ 𝐓𝐢𝐦𝐞 : ${
+        new Date().toLocaleTimeString("en-IN", {
+          timeZone: "Asia/Kolkata"
+        })
+      }
+╰════════════════⊷`
     );
     return;
   }
@@ -564,17 +651,20 @@ async function handleMessage(message) {
   if (command === "date") {
     await reply(
       jid,
-      "Current date: " +
-      new Date().toLocaleDateString("en-IN", {
-        timeZone: "Asia/Kolkata"
-      })
+      `╭══════════════⊷
+┃ ❍ 𝐃𝐚𝐭𝐞 : ${
+        new Date().toLocaleDateString("en-IN", {
+          timeZone: "Asia/Kolkata"
+        })
+      }
+╰════════════════⊷`
     );
     return;
   }
 
   // JID
   if (command === "jid") {
-    await reply(jid, "Chat JID: " + jid);
+    await reply(jid, "𝐂𝐡𝐚𝐭 𝐉𝐈𝐃 : " + jid);
     return;
   }
 
@@ -582,7 +672,10 @@ async function handleMessage(message) {
   if (command === "support" || command === "contact") {
     await reply(
       jid,
-      "BABAN X MD Support\nSupport contact has not been configured yet."
+      `╭══════════════⊷
+┃ ❍ 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃 𝐒𝐮𝐩𝐩𝐨𝐫𝐭
+┃ ❍ 𝐂𝐨𝐧𝐭𝐚𝐜𝐭 : Not configured
+╰════════════════⊷`
     );
     return;
   }
@@ -591,20 +684,27 @@ async function handleMessage(message) {
   if (command === "repo") {
     await reply(
       jid,
-      "BABAN X MD\nRepository: GitHub repo not configured in this bot."
+      `╭══════════════⊷
+┃ ❍ 𝐁𝐀𝐁𝐀𝐍 𝐗 𝐌𝐃
+┃ ❍ 𝐑𝐞𝐩𝐨 : Not configured
+╰════════════════⊷`
     );
     return;
   }
 
   // OTHER LISTED COMMANDS
   const listed = menuSections.some(section =>
-    section.commands.includes(settings.prefix + command)
+    section.commands.includes(command)
   );
 
   if (listed) {
     await reply(
       jid,
-      `⚙️ The "${command}" command is listed in the menu, but its feature is not configured yet.`
+      `╭══════════════⊷
+┃ ❍ 𝐂𝐨𝐦𝐦𝐚𝐧𝐝 : ${stylish(command)}
+┃ ❍ 𝐒𝐭𝐚𝐭𝐮𝐬 : 𝐍𝐨𝐭 𝐂𝐨𝐧𝐟𝐢𝐠𝐮𝐫𝐞𝐝
+┃ ❍ 𝐅𝐞𝐚𝐭𝐮𝐫𝐞 𝐢𝐬 𝐧𝐨𝐭 𝐚𝐯𝐚𝐢𝐥𝐚𝐛𝐥𝐞 𝐲𝐞𝐭
+╰════════════════⊷`
     );
   }
 }
@@ -713,9 +813,7 @@ async function startWhatsApp() {
       }
     );
 
-    // =====================================
     // MESSAGE EVENT LISTENER
-    // =====================================
 
     newSocket.ev.on(
       "messages.upsert",
