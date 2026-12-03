@@ -1,4 +1,3 @@
-
 const express = require("express");
 const pino = require("pino");
 const fs = require("fs");
@@ -13,32 +12,38 @@ const {
 } = require("@whiskeysockets/baileys");
 
 // =====================================
-// BABAN X MD - CONFIGURATION
+// BABAN X MD CONFIG
 // =====================================
 
 const app = express();
 app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
 const SESSION_DIR = "/app/session";
-const SETTINGS_FILE = path.join(SESSION_DIR, "baban-settings.json");
+const SETTINGS_FILE = path.join(
+  SESSION_DIR,
+  "baban-settings.json"
+);
 
-const ENV_OWNER_NUMBER = String(process.env.OWNER_NUMBER || "")
-  .replace(/\D/g, "");
+const ENV_OWNER_NUMBER = String(
+  process.env.OWNER_NUMBER || ""
+).replace(/\D/g, "");
+
+const BOT_NAME = "BABAN X MD";
+const BOT_VERSION = "1.0.0";
+const CREATOR_NAME = "BABAN";
 
 let OWNER_NUMBER = "";
 let sock = null;
 let connectionState = "starting";
 let starting = false;
+let reconnectTimer = null;
 
 let settings = {
   prefix: ".",
   mode: "public"
 };
-
-const BOT_NAME = "BABAN X MD";
-const BOT_VERSION = "1.0.0";
-const CREATOR_NAME = "BABAN";
 
 // =====================================
 // MENU CATEGORIES
@@ -151,7 +156,7 @@ const menuSections = [
 ];
 
 // =====================================
-// HELPER FUNCTIONS
+// HELPERS
 // =====================================
 
 function getDigits(value) {
@@ -169,19 +174,19 @@ function loadSettings() {
       );
 
       settings = { ...settings, ...saved };
+    }
 
-      if (!["public", "private"].includes(settings.mode)) {
-        settings.mode = "public";
-      }
+    if (!["public", "private"].includes(settings.mode)) {
+      settings.mode = "public";
+    }
 
-      if (
-        typeof settings.prefix !== "string" ||
-        !settings.prefix ||
-        settings.prefix.length > 3 ||
-        /\s/.test(settings.prefix)
-      ) {
-        settings.prefix = ".";
-      }
+    if (
+      typeof settings.prefix !== "string" ||
+      !settings.prefix ||
+      settings.prefix.length > 3 ||
+      /\s/.test(settings.prefix)
+    ) {
+      settings.prefix = ".";
     }
   } catch (error) {
     console.error("Settings load error:", error.message);
@@ -225,7 +230,7 @@ function getSystemInfo() {
 }
 
 // =====================================
-// PROFESSIONAL MENU
+// MENU
 // =====================================
 
 function getMenu() {
@@ -242,7 +247,6 @@ function getMenu() {
 ┃  ◈ Prefix   : ${settings.prefix}
 ┃  ◈ Mode     : ${settings.mode.toUpperCase()}
 ┃  ◈ Status   : ${connectionState.toUpperCase()}
-┃  ◈ Ping     : Online
 ┃  ◈ Uptime   : ${getRuntime()}
 ┃  ◈ RAM      : ${system.ram}
 ┃  ◈ CPU      : ${system.cores} Cores
@@ -272,8 +276,22 @@ function getMenu() {
 }
 
 // =====================================
-// MESSAGE FUNCTIONS
+// SEND MESSAGE
 // =====================================
+
+async function reply(jid, text) {
+  if (!sock || connectionState !== "open") {
+    console.log("Reply skipped: WhatsApp is not open.");
+    return;
+  }
+
+  try {
+    await sock.sendMessage(jid, { text });
+    console.log("Reply sent successfully.");
+  } catch (error) {
+    console.error("Reply send error:", error.message);
+  }
+}
 
 async function sendLongMessage(jid, text) {
   const limit = 3000;
@@ -282,7 +300,7 @@ async function sendLongMessage(jid, text) {
 
   for (const line of lines) {
     if ((chunk + line + "\n").length > limit && chunk) {
-      await sock.sendMessage(jid, { text: chunk });
+      await reply(jid, chunk);
       chunk = "";
       await new Promise(resolve => setTimeout(resolve, 400));
     }
@@ -291,13 +309,46 @@ async function sendLongMessage(jid, text) {
   }
 
   if (chunk.trim()) {
-    await sock.sendMessage(jid, { text: chunk });
+    await reply(jid, chunk);
   }
 }
 
-async function reply(jid, text) {
-  if (!sock) return;
-  await sock.sendMessage(jid, { text });
+// =====================================
+// EXTRACT MESSAGE TEXT
+// =====================================
+
+function extractMessageText(message) {
+  if (!message || !message.message) return "";
+
+  let msg = message.message;
+
+  for (let i = 0; i < 5; i++) {
+    if (msg.ephemeralMessage) {
+      msg = msg.ephemeralMessage.message;
+    } else if (msg.viewOnceMessage) {
+      msg = msg.viewOnceMessage.message;
+    } else if (msg.viewOnceMessageV2) {
+      msg = msg.viewOnceMessageV2.message;
+    } else if (msg.documentWithCaptionMessage) {
+      msg = msg.documentWithCaptionMessage.message;
+    } else if (msg.editedMessage) {
+      msg = msg.editedMessage.message;
+    } else {
+      break;
+    }
+  }
+
+  return (
+    msg.conversation ||
+    msg.extendedTextMessage?.text ||
+    msg.imageMessage?.caption ||
+    msg.videoMessage?.caption ||
+    msg.documentMessage?.caption ||
+    msg.buttonsResponseMessage?.selectedButtonId ||
+    msg.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    msg.templateButtonReplyMessage?.selectedId ||
+    ""
+  );
 }
 
 // =====================================
@@ -305,29 +356,23 @@ async function reply(jid, text) {
 // =====================================
 
 async function handleMessage(message) {
-  if (!message.message || !sock) return;
+  if (!message || !message.message || !sock) return;
 
-  const jid = message.key.remoteJid;
+  const jid = message.key?.remoteJid;
 
   if (!jid || jid === "status@broadcast") return;
+  if (jid.endsWith("@newsletter")) return;
 
-  const msg =
-    message.message.ephemeralMessage?.message ||
-    message.message.viewOnceMessage?.message ||
-    message.message;
+  const body = extractMessageText(message).trim();
 
-  const body =
-    msg.conversation ||
-    msg.extendedTextMessage?.text ||
-    msg.imageMessage?.caption ||
-    msg.videoMessage?.caption ||
-    "";
+  if (!body) return;
 
-  const raw = body.trim();
+  console.log("Incoming text received.");
 
-  if (!raw || !raw.startsWith(settings.prefix)) return;
+  if (!body.startsWith(settings.prefix)) return;
 
-  const parts = raw.slice(settings.prefix.length)
+  const parts = body
+    .slice(settings.prefix.length)
     .trim()
     .split(/\s+/);
 
@@ -336,8 +381,6 @@ async function handleMessage(message) {
 
   if (!command) return;
 
-  // Messages sent by the connected WhatsApp account
-  // are treated as owner commands.
   const isFromMe = Boolean(message.key.fromMe);
 
   const senderJid = isFromMe
@@ -349,12 +392,21 @@ async function handleMessage(message) {
     : getDigits(senderJid);
 
   const isOwner = Boolean(
-    OWNER_NUMBER &&
-    senderNumber &&
-    senderNumber === OWNER_NUMBER
+    isFromMe ||
+    (
+      OWNER_NUMBER &&
+      senderNumber &&
+      senderNumber === OWNER_NUMBER
+    )
   );
 
-  if (settings.mode === "private" && !isOwner) return;
+  console.log("Command received:", command);
+  console.log("Owner command:", isOwner);
+
+  if (settings.mode === "private" && !isOwner) {
+    console.log("Private mode: non-owner command ignored.");
+    return;
+  }
 
   // MENU
   if (command === "menu" || command === "help") {
@@ -377,7 +429,7 @@ async function handleMessage(message) {
     return;
   }
 
-  // OWNER / CREATOR
+  // OWNER
   if (command === "owner" || command === "creator") {
     await reply(
       jid,
@@ -392,7 +444,7 @@ async function handleMessage(message) {
     return;
   }
 
-  // PREFIX VIEW
+  // PREFIX
   if (command === "prefix") {
     await reply(
       jid,
@@ -453,7 +505,7 @@ async function handleMessage(message) {
     return;
   }
 
-  // STATUS / BOT INFO
+  // STATUS
   if (
     command === "status" ||
     command === "botinfo" ||
@@ -496,7 +548,7 @@ async function handleMessage(message) {
     return;
   }
 
-  // DATE / TIME
+  // TIME
   if (command === "time") {
     await reply(
       jid,
@@ -508,6 +560,7 @@ async function handleMessage(message) {
     return;
   }
 
+  // DATE
   if (command === "date") {
     await reply(
       jid,
@@ -534,7 +587,16 @@ async function handleMessage(message) {
     return;
   }
 
-  // UNCONFIGURED COMMANDS
+  // REPO
+  if (command === "repo") {
+    await reply(
+      jid,
+      "BABAN X MD\nRepository: GitHub repo not configured in this bot."
+    );
+    return;
+  }
+
+  // OTHER LISTED COMMANDS
   const listed = menuSections.some(section =>
     section.commands.includes(settings.prefix + command)
   );
@@ -570,22 +632,21 @@ async function startWhatsApp() {
       getDigits(state.creds.me?.id) ||
       ENV_OWNER_NUMBER;
 
-    if (OWNER_NUMBER) {
-      console.log("Master Owner detected from saved session.");
-    } else {
-      console.log("Owner identity is not available yet.");
-    }
+    console.log("Saved WhatsApp session loaded.");
+    console.log("Owner configured:", Boolean(OWNER_NUMBER));
 
     const { version } = await fetchLatestBaileysVersion();
+
+    console.log("Baileys version loaded:", version.join("."));
 
     const newSocket = makeWASocket({
       version,
       auth: state,
-      logger: pino({ level: "silent" }),
+      logger: pino({ level: "info" }),
       printQRInTerminal: false,
       connectTimeoutMs: 60000,
       defaultQueryTimeoutMs: 60000,
-      markOnlineOnConnect: false,
+      markOnlineOnConnect: true,
       syncFullHistory: false
     });
 
@@ -593,12 +654,16 @@ async function startWhatsApp() {
     connectionState = "connecting";
 
     newSocket.ev.on("creds.update", async () => {
-      await saveCreds();
+      try {
+        await saveCreds();
 
-      OWNER_NUMBER =
-        getDigits(newSocket.user?.id) ||
-        OWNER_NUMBER ||
-        ENV_OWNER_NUMBER;
+        OWNER_NUMBER =
+          getDigits(newSocket.user?.id) ||
+          OWNER_NUMBER ||
+          ENV_OWNER_NUMBER;
+      } catch (error) {
+        console.error("Credential save error:", error.message);
+      }
     });
 
     newSocket.ev.on(
@@ -618,10 +683,7 @@ async function startWhatsApp() {
             ENV_OWNER_NUMBER;
 
           console.log("BABAN X MD connected successfully!");
-          console.log(
-            "Master Owner identity loaded:",
-            Boolean(OWNER_NUMBER)
-          );
+          console.log("Owner identity loaded:", Boolean(OWNER_NUMBER));
         }
 
         if (connection === "close") {
@@ -631,51 +693,66 @@ async function startWhatsApp() {
           connectionState = "disconnected";
           sock = null;
 
+          console.log("WhatsApp connection closed.");
+          console.log("Disconnect code:", code);
+
           if (code === DisconnectReason.loggedOut) {
-            console.log(
-              "WhatsApp logged out. Pairing is required."
-            );
+            console.log("WhatsApp logged out. Pairing is required.");
             return;
           }
 
-          console.log("Reconnecting WhatsApp...");
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+          }
 
-          setTimeout(() => {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
             startWhatsApp();
           }, 5000);
         }
       }
     );
 
+    // =====================================
+    // MESSAGE EVENT LISTENER
+    // =====================================
+
     newSocket.ev.on(
       "messages.upsert",
       async ({ messages, type }) => {
-        console.log("MESSAGE EVENT:", type, messages.length);
-        
+        console.log(
+          "MESSAGE EVENT RECEIVED:",
+          type,
+          "Count:",
+          messages?.length || 0
+        );
+
         if (type !== "notify") return;
 
-        for (const message of messages) {
+        for (const message of messages || []) {
           try {
             await handleMessage(message);
           } catch (error) {
-            console.error(
-              "Message error:",
-              error.message
-            );
+            console.error("Message handler error:", error.message);
           }
         }
       }
     );
 
+    console.log("Message listener registered.");
+
   } catch (error) {
-    console.error(
-      "WhatsApp startup error:",
-      error.message
-    );
+    console.error("WhatsApp startup error:", error.message);
 
     sock = null;
+    connectionState = "error";
 
-    setTimeout(() => {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+    }
+
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
       startWhatsApp();
     }, 5000);
 
