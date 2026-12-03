@@ -650,6 +650,8 @@ async function startWhatsApp() {
     newSocket.ev.on(
       "messages.upsert",
       async ({ messages, type }) => {
+        console.log("MESSAGE EVENT:", type, messages.length);
+        
         if (type !== "notify") return;
 
         for (const message of messages) {
